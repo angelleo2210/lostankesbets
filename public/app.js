@@ -611,7 +611,7 @@ async function adminView(B) {
   bindSettleSection(ls);
 }
 
-const ODDS_LEAGUES = [['soccer_epl','Premier League'],['soccer_spain_la_liga','LaLiga'],['soccer_italy_serie_a','Serie A'],['soccer_germany_bundesliga','Bundesliga'],['soccer_uefa_champs_league','Champions League'],['basketball_nba','NBA'],['baseball_mlb','MLB'],['mma_mixed_martial_arts','UFC (MMA)'],['icehockey_nhl','NHL'],['soccer_uefa_nations_league','UEFA Nations League'],['soccer_fifa_world_cup_qualifiers_europe','Eliminatorias Mundial (Europa)'],['soccer_fifa_world_cup_qualifiers_south_america','Eliminatorias Mundial (Sudamérica)']];
+const ODDS_LEAGUES = [['soccer_epl','Premier League'],['soccer_spain_la_liga','LaLiga'],['soccer_italy_serie_a','Serie A'],['soccer_germany_bundesliga','Bundesliga'],['soccer_uefa_champs_league','Champions League'],['basketball_nba','NBA'],['baseball_mlb','MLB'],['mma_mixed_martial_arts','UFC (MMA)'],['icehockey_nhl','NHL'],['soccer_uefa_nations_league','UEFA Nations League'],['soccer_fifa_world_cup_qualifiers_europe','Eliminatorias Mundial (Europa)'],['soccer_fifa_world_cup_qualifiers_south_america','Eliminatorias Mundial (Sudamérica)'],['soccer_spain_copa_del_rey','Copa del Rey'],['soccer_italy_coppa_italia','Coppa Italia'],['soccer_germany_dfb_pokal','Copa de Alemania (DFB-Pokal)'],['soccer_fa_cup','FA Cup']];
 const etWhen = iso => {
   const d = new Date(iso);
   if (isNaN(d)) return '';

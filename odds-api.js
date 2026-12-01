@@ -60,6 +60,11 @@ const SEARCH_SPORTS = [
   ['soccer_uefa_nations_league', 'UEFA Nations League'],
   ['soccer_fifa_world_cup_qualifiers_europe', 'Eliminatorias Mundial (Europa)'],
   ['soccer_fifa_world_cup_qualifiers_south_america', 'Eliminatorias Mundial (Sudamérica)'],
+  // Domestic cups (verified keys on the official Odds API sports list; all have scores).
+  ['soccer_spain_copa_del_rey', 'Copa del Rey'],
+  ['soccer_italy_coppa_italia', 'Coppa Italia'],
+  ['soccer_germany_dfb_pokal', 'Copa de Alemania (DFB-Pokal)'],
+  ['soccer_fa_cup', 'FA Cup'],
 ];
 function marketsForSport(key) {
   const k = String(key || '');
