@@ -329,6 +329,75 @@ function editMarketForms(group) {
   const anchorId = (src || live[0] || group[0]).id;
   return `<details class="market-edit"><summary>Editar cuotas y umbrales${missing.length ? ' / agregar mercado' : ''}</summary>${forms}${missing.join('')}<button type="button" class="alt" data-show-all="${anchorId}">Ver todos los mercados guardados (incluye cancelados/ocultos)</button><div class="small" data-all-box="${anchorId}"></div></details>`;
 }
+// Análisis (API-Football): only on real soccer events. Pure display; never changes bets.
+function isRealSoccerLine(l) {
+  if (!l || l.kind !== 'real') return false;
+  if (l.sport === 'soccer' || /^soccer_/.test(String(l.sport_key || ''))) return true;
+  if (l.sport || l.sport_key) return false;
+  return /^(LaLiga|Premier League|Champions League|Serie A|Bundesliga|MLS|Saudi Pro League|UEFA Nations League|Eliminatorias Mundial \([^)]+\)|Copa del Rey|Coppa Italia|Copa de Alemania \(DFB-Pokal\)|DFB-Pokal|FA Cup)\s*:/.test(String(l.title || ''));
+}
+const analysisState = new Map(); // lineId -> { open, html } so a re-render keeps an opened panel
+const afDate = d => { const t = Date.parse(d); return Number.isFinite(t) ? new Date(t).toLocaleDateString('es-US', { day: '2-digit', month: 'short' }) : ''; };
+function fatigueTeamHtml(t) {
+  if (!t) return '';
+  const f = t.fatigue || {}, c = f.components || {};
+  const lvl = f.level || '';
+  const comp = (lab, o, fmtV) => `<div class="an-comp"><span>${lab}</span><b>${o && o.score != null ? o.score : '—'}</b><span class="small">${o ? fmtV(o.value) : ''}</span></div>`;
+  const inj = (f.injuries || []).map(i => `<li>${esc(i.name)}${i.key ? ' <span class="an-key">titular habitual</span>' : ''} <span class="small">${i.suspended ? 'suspendido' : i.doubtful ? 'duda' : 'lesión'}${i.reason ? ' · ' + esc(i.reason) : ''}</span></li>`).join('');
+  const recent = (f.recent || []).map(m => `<li>${esc(afDate(m.date))} · vs ${esc(m.opponent)} (${esc(m.venue)}) ${m.goalsFor ?? '-'}–${m.goalsAgainst ?? '-'}${m.extraTime ? ' <span class="an-et">prórroga</span>' : ''}</li>`).join('');
+  const starters = (f.starters || []).slice(0, 11).map(p => `<tr><td>${esc(p.name)}</td><td>${p.minutes7}</td><td>${p.minutes14}</td></tr>`).join('');
+  return `<div class="an-team"><div class="an-team-hd">${esc(t.name)}</div>
+    <div class="an-index ${lvl}"><span class="an-num">${f.index ?? '—'}</span><span class="an-lvl">${lvl ? 'cansancio ' + esc(lvl) : 'sin datos suficientes'}</span></div>
+    <div class="an-bar"><span style="width:${Math.max(0, Math.min(100, f.index || 0))}%"></span></div>
+    <div class="an-comps">
+      ${comp('Minutos titulares 7 días', c.minutes7, v => v + ' min prom.')}
+      ${comp('Minutos titulares 14 días', c.minutes14, v => v + ' min prom.')}
+      ${comp('Partidos en 14 días', c.matches14, v => String(v))}
+      ${comp('Descanso', c.rest, v => v == null ? 'sin datos' : v + ' días')}
+      ${comp('Prórroga último partido', c.extraTime, v => v ? 'sí' : 'no')}
+    </div>
+    <div class="an-box"><b>Partidos seguidos:</b> ${f.consecutive ?? 0} · <b>Últimos 7 días:</b> ${f.matches7 ?? 0}</div>
+    <div class="an-box"><b>Lesionados / suspendidos (${f.injuryCount ?? 0}${f.doubtfulCount ? `, ${f.doubtfulCount} en duda` : ''}):</b> titulares habituales afectados: <b>${f.keyOutCount ?? 0}</b>${inj ? `<ul>${inj}</ul>` : '<div class="small">Ninguno reportado.</div>'}</div>
+    ${recent ? `<div class="an-box"><b>Últimos partidos</b><ul>${recent}</ul></div>` : ''}
+    ${starters ? `<details class="an-starters"><summary>Minutos de titulares habituales</summary><table><tr><th>Jugador</th><th>7 días</th><th>14 días</th></tr>${starters}</table></details>` : ''}
+  </div>`;
+}
+function analysisHtml(d) {
+  if (!d) return '';
+  if (!d.available) return `<div class="an-msg">${esc(d.message || 'Análisis no disponible.')}</div>`;
+  const q = d.quota || {};
+  return `<div class="an-grid">${fatigueTeamHtml(d.teams && d.teams.home)}${fatigueTeamHtml(d.teams && d.teams.away)}</div>
+    ${(d.notices || []).length ? `<div class="an-notes small">${d.notices.map(n => '⚠ ' + esc(n)).join('<br>')}</div>` : ''}
+    <div class="small an-foot">${esc(d.formula || '')}<br>Fuente: API-Football${d.match && d.match.fixtureId ? ` · partido #${esc(d.match.fixtureId)}` : ''}${q.remaining != null ? ` · consultas restantes hoy: ${q.remaining}${q.limit ? '/' + q.limit : ''}` : ''}${d.requestsUsed ? ` · consultas usadas ahora: ${d.requestsUsed}` : ''}. Solo informativo; no cambia cuotas ni apuestas.</div>`;
+}
+async function loadAnalysis(det, force = false) {
+  const id = Number(det.dataset.analysis), panel = det.querySelector('[data-analysis-body]');
+  if (!panel) return;
+  const st = analysisState.get(id);
+  if (st && st.html && !force) { panel.innerHTML = st.html; return; }
+  panel.innerHTML = '<div class="small">Cargando análisis…</div>';
+  try {
+    const d = await api('/analysis/' + id);
+    if (!det.isConnected) det = [...document.querySelectorAll('details.analysis-box')].find(x => Number(x.dataset.analysis) === id) || det;
+    panel = det.querySelector('[data-analysis-body]') || panel;
+    const html = analysisHtml(d) + (d.available ? '<button type="button" class="alt an-refresh" data-analysis-refresh>Actualizar</button>' : '');
+    analysisState.set(id, { open: det.open, html });
+    panel.innerHTML = html;
+  } catch (e) { panel.innerHTML = `<div class="an-msg">${esc(e.message)}</div>`; }
+  bindAnalysisRefresh(det);
+}
+function bindAnalysisRefresh(det) {
+  const b = det.querySelector('[data-analysis-refresh]');
+  if (b) b.onclick = () => loadAnalysis(det, true);
+}
+// <details> "toggle" does not bubble; listen in the capture phase once, so no per-render binding is needed.
+if (typeof document !== 'undefined') document.addEventListener('toggle', e => {
+  const det = e.target;
+  if (!det || !det.matches || !det.matches('details.analysis-box')) return;
+  const id = Number(det.dataset.analysis), cur = analysisState.get(id) || {};
+  analysisState.set(id, { ...cur, open: det.open });
+  if (det.open) loadAnalysis(det);
+}, true);
 function marketCards(ls) {
   return linesByEvent(ls).map(group => {
     const base = group.find(l => l.home) || group[0];
@@ -352,6 +421,7 @@ function marketCards(ls) {
       <div class="event-market-grid"><span class="market-head">Equipo</span><span class="market-head">Hándicap</span><span class="market-head">Total${base.unit ? '<br>' + esc(base.unit) : ''}</span><span class="market-head">Ganador</span>
       ${teams.map(row).join('')}${draw ? `<span class="event-team">Empate</span><span></span><span></span>${cell(winner, draw)}` : ''}</div>
       <div class="event-date small">${base.starts ? esc(new Date(base.starts).toLocaleString('es-US')) + ' (hora de tu dispositivo)' + (started ? '' : ' · se cierra al empezar') : 'Fecha no indicada · sin cierre automático'}</div>
+      ${isRealSoccerLine(base) ? `<details class="analysis-box" data-analysis="${base.id}"${analysisState.get(base.id)?.open ? ' open' : ''}><summary>📊 Análisis</summary><div class="analysis-body" data-analysis-body="${base.id}">${analysisState.get(base.id)?.html || '<div class="small">Abre para cargar el análisis (API-Football).</div>'}</div></details>` : ''}
       ${props.length ? (() => {
         const hasOu = props.some(pl => isPropOu(pl.options));
         const propCell = (pl, o, pointLab) => {
@@ -1226,3 +1296,9 @@ async function adminBankCard() {
   return `<div class="card"><h2>Banco: jugadores con 5 bancarrotas</h2><p class="small">Decisión manual del administrador. El nuevo comienzo pone el saldo en 0 y borra deuda, préstamos, bancarrotas, marca y penalizaciones del banco. Conserva victorias, derrotas, historial y apuestas pendientes. Solo una vez por jugador.</p>
     ${us.map(u => `<div class="small">@${esc(u.username)} · saldo ${fmt(u.coins)} · ${u.eligible ? `<button class="alt" data-fresh="${u.id}">Aprobar nuevo comienzo</button>` : 'ya usó su nuevo comienzo: cerrado permanentemente'}</div>`).join('') || '<div class="small">Nadie.</div>'}</div>`;
 }
+
+if (typeof document !== 'undefined') document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-analysis-refresh]');
+  if (!b) return;
+  const det = b.closest('details.analysis-box'); if (det) loadAnalysis(det, true);
+});

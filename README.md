@@ -40,3 +40,31 @@ Usan The Odds API (https://the-odds-api.com). Pon tu clave en `ODDS_API_KEY`. Si
 ### Partidos antiguos solo con Ganador
 
 En la tarjeta del partido (admin), **Agregar hándicap / total** abre Admin. En **Agregar mercados a un evento existente**, selecciona el partido, verifica nombres exactos de equipos, elige Hándicap o Total, escribe umbral y ambas cuotas americanas y pulsa **Agregar mercado al partido**. Repite para el otro mercado. No hay valores prellenados ni cambios de cuotas/apuestas antiguas. Las líneas antiguas quedan vinculadas al evento solo al enviar este formulario, sin cambios financieros. Si un mercado ya existe, se rechaza el intento de sobrescribirlo. Para líneas reales se puede reimportar desde el proveedor si ofrece estos mercados.
+
+## Análisis de partidos (API-Football)
+
+Nueva sección **📊 Análisis** en cada partido real de fútbol (pestañas **Líneas** y **Reales**). Es solo informativa: no cambia cuotas, apuestas, saldos ni liquidaciones. Los datos se piden solo cuando alguien abre el panel.
+
+- Fuente: API-Football v3 (`https://v3.football.api-sports.io`, cabecera `x-apisports-key`). Clave en la variable `API_FOOTBALL_KEY`. Sin clave, el panel dice «Análisis: falta configurar la clave de API-Football» y el resto de la app funciona igual.
+- Endpoints usados: `/fixtures?date=AAAA-MM-DD` (encuentra el partido de API-Football por nombres normalizados de equipos + fecha), `/injuries?fixture=ID` (lesionados y suspendidos de ambos equipos), `/fixtures?team=ID&last=12` (partidos anteriores de cada equipo en todas las competiciones, incluye prórrogas AET/PEN) y `/fixtures/players?fixture=ID` (minutos por jugador).
+- Caché en SQLite (tablas nuevas `af_cache` y `af_meta`, migración aditiva e idempotente): partidos de un día 6 h, últimos partidos de un equipo 12 h, lesiones 6 h, estadísticas de jugadores de partidos terminados permanente, partido ya identificado permanente.
+- Cuota: el plan gratis da 100 consultas al día. Se lee `x-ratelimit-requests-remaining` y, cuando quedan 10 o menos, no se hacen más consultas y se muestran los datos guardados.
+- Consultas por análisis nuevo (sin caché): 1 (buscar el partido) + 1 (lesiones) + 2 (últimos partidos de cada equipo) + hasta 4 por equipo de minutos de jugadores ≈ **4 a 12**. Un análisis repetido usa 0. Con el margen de 10, caben unos **7 a 20 partidos distintos al día**.
+
+### Índice de cansancio (0–100, por equipo)
+
+Solo cuenta partidos terminados antes de la hora de este partido. Titulares habituales = los 11 jugadores del equipo con más minutos en los últimos 14 días.
+
+| Componente | Cómo se puntúa (0–100) | Peso |
+|---|---|---|
+| Minutos de titulares, últimos 7 días | promedio de minutos de los titulares / 180 × 100 | 30% |
+| Minutos de titulares, últimos 14 días | promedio de minutos de los titulares / 360 × 100 | 20% |
+| Partidos en los últimos 14 días | 0 → 0, 1 → 25, 2 → 50, 3 → 75, 4 o más → 100 | 20% |
+| Descanso antes de este partido | ≤1 día → 100, <2 → 90, <3 → 75, <4 → 50, <5 → 30, <6 → 15, 6+ → 0 | 20% |
+| Prórroga en el último partido | AET o PEN → 100, si no → 0 | 10% |
+
+Si no hay minutos por jugador, se usan solo calendario: 40% partidos + 40% descanso + 20% prórroga. Nivel: bajo < 34, medio 34–66, alto ≥ 67. Los lesionados/suspendidos se muestran aparte (total y cuántos son titulares habituales), no entran en el índice. «Partidos seguidos» = racha hacia atrás desde el último partido mientras haya 4 días o menos entre partidos.
+
+Límite conocido: en 2026 el plan gratis de API-Football solo permite consultar fechas cercanas a hoy (ayer, hoy y mañana) y temporadas 2022–2024; para partidos más lejanos el panel muestra el aviso del plan.
+
+Pruebas: `node test_api_football.js` (usa `fetch` simulado, no consume cuota).

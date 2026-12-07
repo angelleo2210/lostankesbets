@@ -1,6 +1,7 @@
 const express = require('express');
 const { open } = require('./core');
 const odds = require('./odds-api');
+const apiFootball = require('./api-football');
 const app = express(); const C = open(process.env.DB_FILE || 'data.db');
 odds.setKeyProvider(() => C.getOddsApiKey());
 if (process.env.ADMIN_PIN && !C.hasAdmin()) C.setupAdmin(process.env.ADMIN_USER || 'angel', process.env.ADMIN_PIN);
@@ -141,6 +142,14 @@ app.get('/api/admin/topups', h(r => { admin(r); return C.topups(); }));
 app.post('/api/admin/topup', h(r => { const a = admin(r); return C.topup(a.id, r.body.userId, r.body.amount); }));
 app.post('/api/admin/invites', h(r => { admin(r); return { code: C.newInvite() }; }));
 app.get('/api/admin/invites', h(r => { admin(r); return C.listInvites(); }));
+// Análisis (API-Football): read-only data layer, fetched only when a user opens the panel. Key: process.env.API_FOOTBALL_KEY.
+apiFootball.attach(C.db);
+app.get('/api/analysis/:lineId', h(async r => {
+  auth(r);
+  const line = C.lines().find(l => l.id === Number(r.params.lineId));
+  if (!line) { const e = new Error('Partido no encontrado'); e.user = true; throw e; }
+  return apiFootball.analyzeLine(line);
+}));
 const port = process.env.PORT || 3000; app.listen(port, () => {
   try { C.liveRecover(); } catch (e) { console.error('LIVE_ROULETTE_RECOVER', e && e.message); }
   setInterval(() => { try { C.liveTick(); liveBroadcast(); } catch (e) { if (e && !e.user) console.error('LIVE_ROULETTE_TICK', e && e.message); } }, 1000);

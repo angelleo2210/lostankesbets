@@ -432,4 +432,37 @@ main:has(.betbar){padding-bottom:calc(200px + env(safe-area-inset-bottom))}body:
 .avp-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.avp-grid .av-opt{padding:5px 3px;border-radius:10px;min-width:0}
 .avp-grid .av-opt img,.avp-grid .av-opt .av-img{width:100%;height:auto;aspect-ratio:3/4}.avp-grid .av-opt span{font-size:10.5px;line-height:1.15;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 img.av-gen{border-radius:10px;object-fit:contain}
+
+/* Análisis (API-Football): rectangular frames */
+.analysis-box{margin-top:8px;border:1px solid #475569;border-radius:0;background:#0f172a}
+.analysis-box>summary{padding:8px 10px;font-weight:700;color:#e2e8f0;list-style:none;cursor:pointer}
+.analysis-box>summary::-webkit-details-marker{display:none}
+.analysis-box>summary::after{content:' ▾';opacity:.7}
+.analysis-box[open]>summary::after{content:' ▴'}
+.analysis-body{padding:0 8px 8px}
+.an-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:560px){.an-grid{grid-template-columns:1fr}}
+.an-team{border:1px solid #334155;border-radius:0;padding:8px;background:#1e293b;min-width:0}
+.an-team-hd{font-weight:700;font-size:14px;border-bottom:1px solid #334155;padding-bottom:4px;margin-bottom:6px;overflow-wrap:anywhere}
+.an-index{display:flex;align-items:baseline;gap:8px}
+.an-num{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.an-index.bajo .an-num{color:#4ade80}.an-index.medio .an-num{color:#fbbf24}.an-index.alto .an-num{color:#f87171}
+.an-lvl{font-size:12px;color:#cbd5e1;text-transform:uppercase;letter-spacing:.04em}
+.an-bar{height:6px;background:#334155;border-radius:0;margin:6px 0 8px;overflow:hidden}
+.an-bar>span{display:block;height:100%;background:#38bdf8}
+.an-comps{display:grid;grid-template-columns:1fr;gap:3px}
+.an-comp{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center;border:1px solid #334155;border-radius:0;padding:3px 6px;font-size:12px}
+.an-comp b{font-variant-numeric:tabular-nums;min-width:26px;text-align:right}
+.an-box{border:1px solid #334155;border-radius:0;padding:5px 6px;margin-top:6px;font-size:12px}
+.an-box ul{margin:4px 0 0;padding-left:16px}
+.an-key{font-size:10px;border:1px solid #fbbf24;color:#fde68a;padding:0 4px;border-radius:0}
+.an-et{font-size:10px;border:1px solid #f87171;color:#fecaca;padding:0 4px;border-radius:0}
+.an-starters{margin-top:6px;font-size:12px}
+.an-starters table{width:100%;border-collapse:collapse;margin-top:4px}
+.an-starters th,.an-starters td{border:1px solid #334155;padding:2px 5px;text-align:left}
+.an-starters td:not(:first-child),.an-starters th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.an-msg{border:1px solid #475569;border-radius:0;padding:8px;background:#1e293b;font-weight:600}
+.an-notes{margin-top:8px;color:#fbbf24}
+.an-foot{margin-top:6px;line-height:1.35}
+button.an-refresh{width:auto;margin-top:6px;padding:5px 10px;font-size:12px;border-radius:0}
 </style></head><body><main id="app"></main><script src="intro.js"></script><script src="avatar-catalog.js"></script><script src="avatar.js"></script><script src="store.js"></script><script src="markets.js"></script><script src="sgp.js"></script><script src="roulette-ui.js"></script><script src="app.js"></script><script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{}));</script></body></html>
