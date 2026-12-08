@@ -68,3 +68,20 @@ Si no hay minutos por jugador, se usan solo calendario: 40% partidos + 40% desca
 Límite conocido: en 2026 el plan gratis de API-Football solo permite consultar fechas cercanas a hoy (ayer, hoy y mañana) y temporadas 2022–2024; para partidos más lejanos el panel muestra el aviso del plan.
 
 Pruebas: `node test_api_football.js` (usa `fetch` simulado, no consume cuota).
+
+## Base de datos (alineaciones, solo administrador)
+
+Pestaña **Base de datos**, visible solo para el administrador. Eliges un equipo y los jugadores que salieron juntos (por ejemplo Vinícius + Mbappé + Diomande) y te muestra los partidos en que pasó eso, con los números del equipo y de cada jugador, y los promedios. Es solo informativa: no cambia líneas, cuotas, apuestas, saldos ni usuarios.
+
+- **Acceso:** solo el usuario administrador (`is_admin`). Las rutas `/api/admin/lineups/*` y también `/api/analysis/:lineId` (📊 Análisis) responden **403** a cualquier otro usuario y **401** sin sesión. En la app, la pestaña y el panel 📊 Análisis solo se dibujan para el administrador.
+- **Fuente:** API pública no oficial de ESPN, gratis y sin clave (`https://site.api.espn.com/apis/site/v2/sports/soccer`):
+  - `/{liga}/teams` (lista de equipos de la liga)
+  - `/all/teams/{id}/schedule?season=AAAA` (todas las competiciones del equipo en la temporada; 2026 = 2026-27, 2025 = 2025-26)
+  - `/{liga}/summary?event=ID` (formación, once, posiciones, cambios con minuto, tarjetas, estadísticas por jugador y del equipo)
+- **Importar:** Base de datos → liga → equipo → **Importar / actualizar partidos**. Trae los partidos terminados de 2026-27 y 2025-26 en todas las competiciones oficiales (sin amistosos). Una consulta cada 1,1 s, de a una; un equipo nuevo tarda 1–2 minutos (unos 80 partidos). Los partidos terminados ya guardados no se vuelven a pedir, así que actualizar después solo trae los nuevos.
+  - Por consola: `node tools/lineup-import.js --db RUTA/data.db --team 86 --team 83` (86 = Real Madrid, 83 = Barcelona). `--db` es obligatorio a propósito.
+- **Tablas nuevas** (migración aditiva e idempotente): `lu_matches`, `lu_team_stats`, `lu_player_stats`, `lu_teams`, `lu_imports`.
+- **Minutos:** titular desde el 0′ hasta su cambio, su roja o el final; suplente desde su minuto de entrada. El final es 90 + el añadido del segundo tiempo (o 120 + añadido si hubo prórroga). El añadido del primer tiempo no se cuenta aparte (aproximación).
+- **Búsqueda:** jugadores que fueron **titulares juntos** (o que **jugaron**, titular o suplente), y filtros de competición, temporada, rival, local/visitante, formación y fechas. Resultado: cantidad de partidos (muestra) y G-E-P, promedios del equipo (córners, tiros, tiros a puerta, centros, posesión, goles) y de cada jugador (minutos, tiros, tiros a puerta, goles, asistencias), y la lista de partidos con el detalle.
+- **Límites:** ESPN no da "ataques" ni "ataques peligrosos"; se usan tiros, centros y córners. No da lado del ataque (izquierda/derecha) ni lesiones. Es una API no oficial: puede cambiar o cortar sin aviso. La temporada "2025" de ESPN incluye el Mundial de Clubes de junio–julio de 2025.
+- Pruebas: `node test_lineups.js` (usa `test-fixtures/` y no hace llamadas reales a ESPN).

@@ -47,8 +47,8 @@ async function start() {
 }
 async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInterval(tcBarT); if (window.RouletteUI && RouletteUI.stop) RouletteUI.stop();
   if (tab === 'tienda') tab = 'lineas';
-  me = await api('/me'); if (!RW.length) RW = await api('/rewards').catch(() => []);
-  const tabs = [['lineas', 'Líneas'], ['reales', 'Reales'], ['mias', 'Mis apuestas'], ['tabla', 'Tabla'], ['juegos', 'Retos' + (me.retosPend ? ` (${me.retosPend})` : '')], ['banco', 'Banco'], ['perfil', 'Mi perfil']].concat(me.is_admin ? [['admin', 'Admin']] : []);
+  me = await api('/me'); if (tab === 'basedatos' && !me.is_admin) tab = 'lineas'; if (!RW.length) RW = await api('/rewards').catch(() => []);
+  const tabs = [['lineas', 'Líneas'], ['reales', 'Reales'], ['mias', 'Mis apuestas'], ['tabla', 'Tabla'], ['juegos', 'Retos' + (me.retosPend ? ` (${me.retosPend})` : '')], ['banco', 'Banco'], ['perfil', 'Mi perfil']].concat(me.is_admin ? [['basedatos', 'Base de datos'], ['admin', 'Admin']] : []);
   A.innerHTML = `${coverBanner(me)}${bankBanner(me.bank)}<nav>${tabs.map(([k, v]) => `<button class="${k === tab ? '' : 'alt'}" data-t="${k}">${v}</button>`).join('')}</nav>
   <div id="bono" class="bono"></div><p id="msg" class="err"></p><div id="body"></div><button class="alt" id="out">Salir</button>`;
   A.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -238,6 +238,7 @@ async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInt
     B.querySelectorAll('[data-em]').forEach(b => b.onclick = () => { av = b.dataset.em; B.querySelectorAll('[data-em]').forEach(x => x.className = x.dataset.em === av && av ? '' : 'alt'); pv(); });
     const sv = $('#sv'); if (sv) sv.onclick = async () => { try { const dn = $('#dn'); await api('/profile', { avatar: av, display_name: dn ? dn.value : '', facialHair: 'ninguno', cosmetics: cos, avatarCfg: acfg }); render(); } catch (e) { flash(e.message); } }; }
   if (tab === 'juegos') await (gameSel === 'rps' ? gamesView(B) : gameSel === 'pen' ? penView(B) : gameSel === 'bb' ? bbView(B) : gameSel === 'tc' ? tcView(B) : gameSel === 'roulette' ? RouletteUI.view(B, { api, esc, fmt, flash, me, token, onBack: () => { gameSel = null; render(); } }) : retosMenu(B));
+  if (tab === 'basedatos' && me.is_admin && window.LineupUI) await LineupUI.view(B, { api, esc, flash });
   if (tab === 'admin') await adminView(B);
   if (tab === 'admin' && keepAdminScroll != null) {
     const y = keepAdminScroll; keepAdminScroll = null;
@@ -421,7 +422,7 @@ function marketCards(ls) {
       <div class="event-market-grid"><span class="market-head">Equipo</span><span class="market-head">Hándicap</span><span class="market-head">Total${base.unit ? '<br>' + esc(base.unit) : ''}</span><span class="market-head">Ganador</span>
       ${teams.map(row).join('')}${draw ? `<span class="event-team">Empate</span><span></span><span></span>${cell(winner, draw)}` : ''}</div>
       <div class="event-date small">${base.starts ? esc(new Date(base.starts).toLocaleString('es-US')) + ' (hora de tu dispositivo)' + (started ? '' : ' · se cierra al empezar') : 'Fecha no indicada · sin cierre automático'}</div>
-      ${isRealSoccerLine(base) ? `<details class="analysis-box" data-analysis="${base.id}"${analysisState.get(base.id)?.open ? ' open' : ''}><summary>📊 Análisis</summary><div class="analysis-body" data-analysis-body="${base.id}">${analysisState.get(base.id)?.html || '<div class="small">Abre para cargar el análisis (API-Football).</div>'}</div></details>` : ''}
+      ${me?.is_admin && isRealSoccerLine(base) ? `<details class="analysis-box" data-analysis="${base.id}"${analysisState.get(base.id)?.open ? ' open' : ''}><summary>📊 Análisis</summary><div class="analysis-body" data-analysis-body="${base.id}">${analysisState.get(base.id)?.html || '<div class="small">Abre para cargar el análisis (API-Football).</div>'}</div></details>` : ''}
       ${props.length ? (() => {
         const hasOu = props.some(pl => isPropOu(pl.options));
         const propCell = (pl, o, pointLab) => {

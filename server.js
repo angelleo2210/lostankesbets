@@ -14,9 +14,11 @@ app.get(['/', '/index.html'], (req, res) => { res.set('Cache-Control', 'no-cache
 app.get('/sw.js', (req, res) => { res.set({ 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }); res.type('application/javascript').sendFile(__dirname + '/public/sw.js'); });
 app.get('/manifest.webmanifest', (req, res) => { res.set('Cache-Control', 'no-cache'); res.type('application/manifest+json').sendFile(__dirname + '/public/manifest.webmanifest'); });
 app.use(express.static(__dirname + '/public'));
-const h = fn => async (req, res) => { try { res.json((await fn(req, res)) ?? { ok: true }); } catch (e) { res.status(e.user ? 400 : 500).json({ error: e.user ? e.message : 'Error del servidor' }); if (!e.user) console.error(e); } };
+const h = fn => async (req, res) => { try { res.json((await fn(req, res)) ?? { ok: true }); } catch (e) { res.status(e.status || (e.user ? 400 : 500)).json({ error: e.user ? e.message : 'Error del servidor' }); if (!e.user) console.error(e); } };
 const auth = (req) => { const u = C.userByToken(req.get('x-token')); if (!u) { const e = new Error('Inicia sesión'); e.user = true; throw e; } return u; };
 const admin = (req) => { const u = auth(req); if (!u.is_admin) { const e = new Error('Solo el administrador'); e.user = true; throw e; } return u; };
+// Strict admin guard for the private analysis tools (Análisis, Base de datos): 401 without session, 403 for non-admins.
+const adminOnly = (req) => { const u = C.userByToken(req.get('x-token')); if (!u) { const e = new Error('Inicia sesión'); e.user = true; e.status = 401; throw e; } if (!u.is_admin) { const e = new Error('Solo el administrador'); e.user = true; e.status = 403; throw e; } return u; };
 app.get('/api/status', h(() => ({ hasAdmin: C.hasAdmin() })));
 app.post('/api/setup', h(r => { C.setupAdmin(r.body.username, r.body.pin); return { token: C.login(r.body.username, r.body.pin) }; }));
 app.post('/api/register', h(r => { C.register(r.body.code, r.body.username, r.body.pin, r.body.avatarCfg); return { token: C.login(r.body.username, r.body.pin) }; }));
@@ -145,11 +147,21 @@ app.get('/api/admin/invites', h(r => { admin(r); return C.listInvites(); }));
 // Análisis (API-Football): read-only data layer, fetched only when a user opens the panel. Key: process.env.API_FOOTBALL_KEY.
 apiFootball.attach(C.db);
 app.get('/api/analysis/:lineId', h(async r => {
-  auth(r);
+  adminOnly(r);
   const line = C.lines().find(l => l.id === Number(r.params.lineId));
   if (!line) { const e = new Error('Partido no encontrado'); e.user = true; throw e; }
   return apiFootball.analyzeLine(line);
 }));
+// Base de datos (admin only): lineup database from ESPN's public API (no key). Own lu_* tables; never touches bets/balances/users.
+const lineupDb = require('./lineup-db');
+lineupDb.attach(C.db);
+app.get('/api/admin/lineups/leagues', h(r => { adminOnly(r); return { leagues: lineupDb.LEAGUES.map(([key, name]) => ({ key, name })), seasons: lineupDb.SEASONS.map(y => ({ v: y, label: lineupDb.seasonLabel(y) })), stored: lineupDb.storedTeams() }; }));
+app.get('/api/admin/lineups/teams', h(async r => { adminOnly(r); return lineupDb.teams(String(r.query.league || '')); }));
+app.post('/api/admin/lineups/import', h(r => { adminOnly(r); const teamId = String((r.body && r.body.teamId) || '').replace(/\D/g, ''); if (!teamId) { const e = new Error('Elige un equipo'); e.user = true; throw e; }
+  return lineupDb.startImport(teamId, { includeFriendlies: !!(r.body && r.body.includeFriendlies) }); }));
+app.get('/api/admin/lineups/import/:teamId', h(r => { adminOnly(r); return lineupDb.importStatus(r.params.teamId) || { running: false }; }));
+app.get('/api/admin/lineups/players/:teamId', h(r => { adminOnly(r); return { players: lineupDb.players(r.params.teamId), options: lineupDb.filterOptions(r.params.teamId) }; }));
+app.post('/api/admin/lineups/query', h(r => { adminOnly(r); return lineupDb.query(r.body || {}); }));
 const port = process.env.PORT || 3000; app.listen(port, () => {
   try { C.liveRecover(); } catch (e) { console.error('LIVE_ROULETTE_RECOVER', e && e.message); }
   setInterval(() => { try { C.liveTick(); liveBroadcast(); } catch (e) { if (e && !e.user) console.error('LIVE_ROULETTE_TICK', e && e.message); } }, 1000);
