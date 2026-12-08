@@ -162,6 +162,7 @@ app.post('/api/admin/lineups/import', h(r => { adminOnly(r); const teamId = Stri
 app.get('/api/admin/lineups/import/:teamId', h(r => { adminOnly(r); return lineupDb.importStatus(r.params.teamId) || { running: false }; }));
 app.get('/api/admin/lineups/players/:teamId', h(r => { adminOnly(r); return { players: lineupDb.players(r.params.teamId), options: lineupDb.filterOptions(r.params.teamId) }; }));
 app.post('/api/admin/lineups/query', h(r => { adminOnly(r); return lineupDb.query(r.body || {}); }));
+app.post('/api/admin/lineups/corners', h(r => { adminOnly(r); return lineupDb.cornersMatchup(r.body || {}); }));
 const port = process.env.PORT || 3000; app.listen(port, () => {
   try { C.liveRecover(); } catch (e) { console.error('LIVE_ROULETTE_RECOVER', e && e.message); }
   setInterval(() => { try { C.liveTick(); liveBroadcast(); } catch (e) { if (e && !e.user) console.error('LIVE_ROULETTE_TICK', e && e.message); } }, 1000);

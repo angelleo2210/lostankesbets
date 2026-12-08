@@ -3,6 +3,7 @@
 window.LineupUI = (() => {
   const S = { league: 'esp.1', teams: [], teamId: '', teamName: '', players: [], options: null, sel: [], mode: 'started', f: {}, search: '', result: null, poll: null };
   let ctx = null;
+  const pctv = v => v == null ? '—' : num(v) + '%';
   const num = (v, d = 1) => v == null ? '—' : (Math.round(Number(v) * 10 ** d) / 10 ** d).toLocaleString('es-US');
   const dt = d => d ? new Date(d).toLocaleDateString('es-US', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
   const opt = (v, label, cur) => `<option value="${ctx.esc(v)}"${String(cur ?? '') === String(v) ? ' selected' : ''}>${ctx.esc(label)}</option>`;
@@ -35,27 +36,99 @@ window.LineupUI = (() => {
     return `<div class="card"><h2>${r.n} partido${r.n === 1 ? '' : 's'} · ${r.record.G}G ${r.record.E}E ${r.record.P}P</h2>
       ${r.sampleNote ? `<p class="small">⚠ ${esc(r.sampleNote)}</p>` : ''}
       <div class="small"><b>Promedio por partido del equipo</b></div>
-      <div class="lu-stats">${[['Córners', T.corners], ['Tiros', T.shots], ['Tiros a puerta', T.shots_on_target], ['Centros', T.crosses], ['Centros buenos', T.accurate_crosses], ['Posesión %', T.possession], ['Goles a favor', T.goals_for], ['Goles en contra', T.goals_against]].map(([k, v]) => `<div><span>${k}</span><b>${num(v)}</b></div>`).join('')}</div>
+      <div class="lu-stats">${[['Córners a favor', T.corners], ['Córners que concede', T.corners_conceded], ['Córners totales', T.corners_total], ['Tiros a favor', T.shots], ['Tiros que concede', T.shots_conceded], ['Tiros totales', T.shots_total], ['Tiros a puerta', T.shots_on_target], ['Centros', T.crosses], ['Centros buenos', T.accurate_crosses], ['Posesión %', T.possession], ['Goles a favor', T.goals_for], ['Goles en contra', T.goals_against]].map(([k, v]) => `<div><span>${k}</span><b>${num(v)}</b></div>`).join('')}</div>
+      ${r.cornersOver ? `<div class="small" style="margin-top:6px"><b>% de partidos con córners totales por encima de:</b> ${[8.5, 9.5, 10.5].map(l => `${l}: <b>${pctv(r.cornersOver[String(l)] && r.cornersOver[String(l)].pct)}</b>`).join(' · ')}</div>` : ''}
       ${ps.length ? `<div class="small" style="margin-top:8px"><b>Jugadores (promedio por partido · total)</b></div>
       <div class="lu-scroll"><table class="lu-tbl"><tr><th>Jugador</th><th>PJ</th><th>Min</th><th>Tiros</th><th>A puerta</th><th>Goles</th><th>Asist.</th></tr>
       ${ps.map(p => `<tr><td>${esc(p.name)}</td><td>${p.matches}</td><td>${num(p.minutes, 0)}</td><td>${num(p.shots)} · ${p.totals.shots}</td><td>${num(p.shots_on_target)} · ${p.totals.shots_on_target}</td><td>${num(p.goals, 2)} · ${p.totals.goals}</td><td>${num(p.assists, 2)} · ${p.totals.assists}</td></tr>`).join('')}</table></div>` : ''}
       <p class="small">ESPN no da “ataques” ni “ataques peligrosos”. Para medir cuánto ataca se usan tiros, tiros a puerta, centros y córners.</p></div>
       <div class="card"><h2>Partidos</h2>${r.matches.map(m => `<details class="lu-match"><summary><b>${esc(dt(m.date))}</b> · ${m.homeAway === 'home' ? 'vs' : '@'} ${esc(m.opponent)} <b>${m.goalsFor ?? '-'}–${m.goalsAgainst ?? '-'}</b> ${m.result ? `<span class="lu-res lu-${m.result}">${m.result}</span>` : ''}<div class="small">${esc(m.competition || '')}${m.seasonLabel ? ' ' + esc(m.seasonLabel) : ''} · ${esc(m.formation || 'formación ?')}${m.team.red_cards ? ` · 🟥 ${m.team.red_cards}` : ''}</div></summary>
-        <div class="lu-stats">${[['Córners', m.team.corners], ['Tiros', m.team.shots], ['A puerta', m.team.shots_on_target], ['Centros', m.team.crosses], ['Posesión %', m.team.possession]].map(([k, v]) => `<div><span>${k}</span><b>${num(v)}</b></div>`).join('')}</div>
+        <div class="lu-stats">${[['Córners a favor', m.team.corners], ['Córners que concede', m.team.corners_conceded], ['Córners totales', m.team.corners_total], ['Tiros a favor', m.team.shots], ['Tiros que concede', m.team.shots_conceded], ['A puerta', m.team.shots_on_target], ['Centros', m.team.crosses], ['Posesión %', m.team.possession]].map(([k, v]) => `<div><span>${k}</span><b>${num(v)}</b></div>`).join('')}</div>
         ${m.players.length ? `<div class="lu-scroll"><table class="lu-tbl"><tr><th>Jugador</th><th>Pos.</th><th>Min</th><th>Tiros</th><th>A puerta</th><th>G</th><th>A</th></tr>${m.players.map(p => p.absent ? `<tr><td>${esc(p.name)}</td><td colspan="6" class="small">no jugó</td></tr>` : `<tr><td>${esc(p.name)}${p.starter ? '' : ' <span class="small">(sup.)</span>'}${p.red ? ' 🟥' : ''}</td><td>${esc(p.position === 'SUB' ? '—' : p.position || '')}</td><td>${p.minutes ?? '—'}${p.min_in ? ` <span class="small">(${p.min_in}′–${p.min_out}′)</span>` : p.min_out != null && p.min_out < m.endMinute ? ` <span class="small">(sale ${p.min_out}′)</span>` : ''}</td><td>${p.shots ?? '—'}</td><td>${p.shots_on_target ?? '—'}</td><td>${p.goals ?? '—'}</td><td>${p.assists ?? '—'}</td></tr>`).join('')}</table></div>` : ''}
       </details>`).join('')}</div>`;
   }
 
+
+  const subNav = () => `<div class="chips" style="margin-bottom:4px"><button class="chip ${S.sub === 'corners' ? 'alt' : 'on'}" data-lu-sub="lineups">Alineaciones</button><button class="chip ${S.sub === 'corners' ? 'on' : 'alt'}" data-lu-sub="corners">Córners: equipo vs rival</button></div>`;
+  function bindSub(B) { B.querySelectorAll('[data-lu-sub]').forEach(b => b.onclick = () => { S.sub = b.dataset.luSub; view(B, ctx); }); }
+  const C = { aLeague: 'esp.1', bLeague: 'esp.1', aTeams: [], bTeams: [], a: '', b: '', venueA: 'home', season: '', competition: '', useLineup: false, r: null, poll: null };
+  const sumRow = (lab, x) => `<tr><td>${lab}</td><td>${x.n}</td><td>${num(x.cornersFor)}</td><td>${num(x.cornersAgainst)}</td><td>${num(x.total)}</td><td>${pctv(x.over['8.5'])}</td><td>${pctv(x.over['9.5'])}</td><td>${pctv(x.over['10.5'])}</td></tr>`;
+  function teamCornersCard(t, venue, lineupNote) {
+    const esc = ctx.esc;
+    return `<div class="card"><h2>${esc(t.name)} <span class="small">(${venue === 'home' ? 'local' : 'visitante'} en este partido)</span></h2>
+      ${lineupNote || ''}
+      ${t.imported ? '' : `<p class="small">⚠ ${esc(t.name)} no se ha importado${t.stored ? `: solo hay ${t.stored} partidos guardados, los que jugó contra equipos importados` : ': no hay partidos guardados'}. Impórtalo para tener todos sus partidos.</p><button class="alt" data-lu-imp="${esc(t.id)}">Importar ${esc(t.name)}</button><div class="small" data-lu-impst="${esc(t.id)}"></div>`}
+      ${t.stored ? `<div class="lu-scroll"><table class="lu-tbl"><tr><th>Partidos</th><th>PJ</th><th>Córners a favor</th><th>Córners que concede</th><th>Total</th><th>+8.5</th><th>+9.5</th><th>+10.5</th></tr>
+        ${sumRow('Todos', t.all)}${sumRow('De local', t.home)}${sumRow('De visitante', t.away)}${sumRow('Últimos 5', t.last5)}${sumRow('Últimos 10', t.last10)}${t.season ? sumRow('Temporada actual', t.season) : ''}</table></div>
+      <details class="lu-match"><summary>Últimos partidos</summary><div class="lu-scroll"><table class="lu-tbl"><tr><th>Fecha</th><th>Rival</th><th>Marcador</th><th>A favor</th><th>Concede</th><th>Total</th></tr>
+        ${t.matches.map(m => `<tr><td>${esc(dt(m.date))}</td><td>${m.homeAway === 'home' ? 'vs' : '@'} ${esc(m.opponent)}</td><td>${m.goalsFor ?? '-'}–${m.goalsAgainst ?? '-'}</td><td>${m.cornersFor ?? '—'}</td><td>${m.cornersAgainst ?? '—'}</td><td>${m.total ?? '—'}</td></tr>`).join('')}</table></div></details>` : ''}</div>`;
+  }
+  function cornersResultHtml(r) {
+    const esc = ctx.esc;
+    if (!r) return '';
+    const e = r.estimate, p = e.parts, venueB = r.venueA === 'home' ? 'away' : 'home', vl = v => v === 'home' ? 'local' : 'visitante';
+    const lineupNote = r.A.lineup ? `<p class="small">Solo partidos en que salieron juntos los jugadores elegidos en Alineaciones: ${(r.lineupNames || []).map(p => esc(p.name)).join(', ')}.</p>` : '';
+    return `<div class="card"><h2>Estimación: ${esc(r.A.name)} ${vl(r.venueA)} vs ${esc(r.B.name)}</h2>
+      <div class="lu-stats"><div><span>Córners esperados ${esc(r.A.name)}</span><b>${num(e.expectedA)}</b></div><div><span>Córners esperados ${esc(r.B.name)}</span><b>${num(e.expectedB)}</b></div><div><span>Total esperado</span><b>${num(e.total)}</b></div></div>
+      <p class="small">Cálculo: córners esperados de ${esc(r.A.name)} = promedio(${esc(r.A.name)} córners a favor de ${vl(r.venueA)}: ${num(p.aFor)} en ${p.aForN} PJ; ${esc(r.B.name)} córners que concede de ${vl(venueB)}: ${num(p.bConceded)}). Igual para ${esc(r.B.name)}: promedio(${esc(r.B.name)} córners a favor de ${vl(venueB)}: ${num(p.bFor)} en ${p.bForN} PJ; ${esc(r.A.name)} córners que concede de ${vl(r.venueA)}: ${num(p.aConceded)}). Total = suma. Estimación simple con promedios históricos; no es una cuota.</p>
+      ${r.h2h.n ? `<p class="small"><b>Entre ellos (${r.h2h.n} PJ):</b> total medio ${num(r.h2h.total)} · +8.5 ${pctv(r.h2h.over['8.5'])} · +9.5 ${pctv(r.h2h.over['9.5'])} · +10.5 ${pctv(r.h2h.over['10.5'])}</p>` : ''}</div>
+      ${teamCornersCard(r.A, r.venueA, lineupNote)}${teamCornersCard(r.B, venueB)}`;
+  }
+  async function leagueTeams(side, league) {
+    const list = await ctx.api('/admin/lineups/teams?league=' + encodeURIComponent(league)).catch(e => { ctx.flash(e.message); return []; });
+    C[side + 'Teams'] = list; C[side + 'LeagueLoaded'] = league;
+  }
+  async function runCorners() {
+    C.r = await ctx.api('/admin/lineups/corners', { a: C.a, b: C.b, venueA: C.venueA, season: C.season, competition: C.competition, useLineup: C.useLineup && String(S.teamId) === String(C.a), players: S.sel, mode: S.mode });
+  }
+  async function cornersView(B, meta) {
+    const esc = ctx.esc;
+    if (C.aLeagueLoaded !== C.aLeague) await leagueTeams('a', C.aLeague);
+    if (C.bLeagueLoaded !== C.bLeague) await leagueTeams('b', C.bLeague);
+    const stored = meta.stored || [];
+    const importedIds = new Set(stored.filter(t => t.imported).map(t => t.id));
+    const sel = (side, list, cur) => `<option value="">Equipo ${side.toUpperCase()}…</option>${list.map(t => opt(t.id, t.name + ((stored.find(x => x.id === t.id) || {}).matches ? ` (${(stored.find(x => x.id === t.id) || {}).matches} PJ${importedIds.has(t.id) ? '' : ', sin importar'})` : ''), cur)).join('')}`;
+    const lineupAvail = C.a && String(S.teamId) === String(C.a) && S.sel.length;
+    B.innerHTML = subNav() + `<div class="card"><h2>Córners: equipo vs rival</h2>
+      <p class="small">Solo para el administrador. Compara los córners a favor y los que concede cada equipo, y estima el total de córners del partido. Los datos de los rivales salen de sus propios partidos guardados (ambos equipos de cada partido se guardan al importar).</p>
+      <div class="small"><b>Equipo A</b></div><div class="row"><select id="lcALeague">${meta.leagues.map(l => opt(l.key, l.name, C.aLeague)).join('')}</select><select id="lcA">${sel('a', C.aTeams, C.a)}</select></div>
+      <div class="small"><b>Equipo B</b></div><div class="row"><select id="lcBLeague">${meta.leagues.map(l => opt(l.key, l.name, C.bLeague)).join('')}</select><select id="lcB">${sel('b', C.bTeams, C.b)}</select></div>
+      <div class="row"><select id="lcVenue">${opt('home', 'A juega de local', C.venueA)}${opt('away', 'A juega de visitante', C.venueA)}</select>
+        <select id="lcSeason"><option value="">Todas las temporadas</option>${meta.seasons.map(x => opt(x.v, x.label, C.season)).join('')}</select></div>
+      <label class="small"><input type="checkbox" id="lcLineup"${C.useLineup ? ' checked' : ''}${lineupAvail ? '' : ' disabled'}> Usar para A la alineación elegida en Alineaciones${lineupAvail ? ` (${S.sel.length} jugador${S.sel.length === 1 ? '' : 'es'})` : ' (elige A y jugadores en Alineaciones)'}</label>
+      <button id="lcGo"${C.a && C.b ? '' : ' disabled'}>Comparar</button></div>
+      <div id="lcRes">${cornersResultHtml(C.r)}</div>`;
+    const $ = q => B.querySelector(q);
+    bindSub(B);
+    $('#lcALeague').onchange = e => { C.aLeague = e.target.value; cornersView(B, meta); };
+    $('#lcBLeague').onchange = e => { C.bLeague = e.target.value; cornersView(B, meta); };
+    $('#lcA').onchange = e => { C.a = e.target.value; C.r = null; cornersView(B, meta); };
+    $('#lcB').onchange = e => { C.b = e.target.value; C.r = null; cornersView(B, meta); };
+    $('#lcVenue').onchange = e => { C.venueA = e.target.value; };
+    $('#lcSeason').onchange = e => { C.season = e.target.value; };
+    $('#lcLineup').onchange = e => { C.useLineup = e.target.checked; };
+    $('#lcGo').onclick = async () => { try { await runCorners(); cornersView(B, meta); } catch (e) { ctx.flash(e.message); } };
+    B.querySelectorAll('[data-lu-imp]').forEach(b => b.onclick = async () => {
+      const id = b.dataset.luImp, st = B.querySelector(`[data-lu-impst="${id}"]`);
+      try { const r = await ctx.api('/admin/lineups/import', { teamId: id }); if (st) st.textContent = statusTxt(r) || '⏳ Importando…';
+        clearInterval(C.poll);
+        C.poll = setInterval(async () => { if (!b.isConnected) { clearInterval(C.poll); return; }
+          try { const x = await ctx.api('/admin/lineups/import/' + encodeURIComponent(id)); if (st && st.isConnected) st.textContent = statusTxt(x);
+            if (!x.running) { clearInterval(C.poll); await runCorners(); cornersView(B, meta); } } catch { clearInterval(C.poll); } }, 3000);
+      } catch (e) { ctx.flash(e.message); }
+    });
+  }
   async function view(B, c) {
     ctx = c; const esc = c.esc;
     const meta = await c.api('/admin/lineups/leagues');
     if (!S.teams.length || S.teamsLeague !== S.league) { S.teams = await c.api('/admin/lineups/teams?league=' + encodeURIComponent(S.league)).catch(e => { c.flash(e.message); return []; }); S.teamsLeague = S.league; }
     const stored = meta.stored || [];
+    if (S.sub === 'corners') return cornersView(B, meta);
     const o = S.options || { competitions: [], opponents: [], formations: [], seasons: [] };
     const q = S.search.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const shown = S.players.filter(p => !q || p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q));
     const storedHere = stored.find(t => t.id === S.teamId);
-    B.innerHTML = `<div class="card"><h2>Base de datos</h2>
+    B.innerHTML = subNav() + `<div class="card"><h2>Base de datos</h2>
       <p class="small">Solo para el administrador. Elige un equipo y los jugadores que salieron juntos, y te muestra cómo le fue al equipo y a cada jugador en esos partidos. Datos: ESPN (gratis), temporadas ${meta.seasons.map(s => esc(s.label)).join(' y ')}, todas las competiciones oficiales. No cambia líneas, cuotas ni apuestas.</p>
       ${stored.length ? `<div class="small">Equipos guardados:</div><div class="chips">${stored.map(t => `<button class="chip ${t.id === S.teamId ? 'on' : 'alt'}" data-lu-team="${esc(t.id)}" data-lu-name="${esc(t.name)}">${esc(t.name)} (${t.matches})</button>`).join('')}</div>` : ''}
       <div class="row"><select id="luLeague">${meta.leagues.map(l => opt(l.key, l.name, S.league)).join('')}</select>
@@ -76,6 +149,7 @@ window.LineupUI = (() => {
         <button id="luGo">Buscar partidos</button></div>` : ''}
       <div id="luRes">${resultHtml(S.result)}</div>`;
     const $ = s => B.querySelector(s);
+    bindSub(B);
     $('#luLeague').onchange = e => { S.league = e.target.value; S.teams = []; view(B, c); };
     $('#luTeam').onchange = async e => { const t = S.teams.find(x => x.id === e.target.value); if (!t) return; await loadTeam(t.id, t.name); view(B, c); };
     B.querySelectorAll('[data-lu-team]').forEach(b => b.onclick = async () => { await loadTeam(b.dataset.luTeam, b.dataset.luName); view(B, c); });
@@ -95,5 +169,5 @@ window.LineupUI = (() => {
       try { S.result = await c.api('/admin/lineups/query', { teamId: S.teamId, players: S.sel, mode: S.mode, ...S.f }); $('#luRes').innerHTML = resultHtml(S.result); $('#luRes').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { c.flash(e.message); }
     };
   }
-  return { view, _resultHtml: resultHtml, _state: S };
+  return { view, _resultHtml: resultHtml, _state: S, _corners: C, _cornersResultHtml: cornersResultHtml };
 })();

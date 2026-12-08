@@ -111,6 +111,55 @@ const clone = o => JSON.parse(JSON.stringify(o));
       assert.equal(db.prepare('SELECT COUNT(*) c FROM lu_imports').get().c, 2);
     } finally { global.fetch = old; L._setThrottle(1100); }
   });
+
+  // Synthetic, fully controlled corner data: Team 1 imported (4 matches), Team 2 only stored as an opponent of Team 1... plus Team 3 imported.
+  const mk = (id, date, ha1, c1, c2, season = 2026) => {
+    const home = ha1 === 'home', h = { id: '1', displayName: 'Equipo A' }, aw = { id: '2', displayName: 'Equipo B' };
+    const comp = { id, date, status: { type: { completed: true } }, competitors: [home ? { ...{}, homeAway: 'home', team: h, score: '1' } : { homeAway: 'home', team: aw, score: '0' }, home ? { homeAway: 'away', team: aw, score: '0' } : { homeAway: 'away', team: h, score: '1' }] };
+    const st = c => [{ name: 'wonCorners', value: c }, { name: 'totalShots', value: c * 2 }];
+    return { header: { season: { year: season }, league: { slug: 'esp.1', shortName: 'LALIGA' }, competitions: [comp] }, keyEvents: [],
+      boxscore: { teams: [{ team: home ? h : aw, statistics: st(home ? c1 : c2) }, { team: home ? aw : h, statistics: st(home ? c2 : c1) }] },
+      rosters: [{ homeAway: 'home', team: home ? h : aw, formation: '4-3-3', roster: [] }, { homeAway: 'away', team: home ? aw : h, formation: '4-3-3', roster: [] }] };
+  };
+  const cornersDb = () => {
+    const db = freshDb();
+    // A: home 10/2, home 6/4, away 4/8, away 2/10  => A home: for 8, conceded 3, total 11 ; A away: for 3, conceded 9, total 12
+    for (const [id, d, ha, c1, c2] of [['m1', '2026-09-01T20:00Z', 'home', 10, 2], ['m2', '2026-09-08T20:00Z', 'home', 6, 4], ['m3', '2026-09-15T20:00Z', 'away', 4, 8], ['m4', '2026-09-22T20:00Z', 'away', 2, 10]]) L.storeParsed(L.parseSummary(mk(id, d, ha, c1, c2)));
+    db.prepare("INSERT INTO lu_imports(team_id, team_name, started, finished, found) VALUES('1','Equipo A',1,2,4)").run();
+    return db;
+  };
+  await t('lineup query: corners/shots conceded (opponent row) and totals, plus over percentages', () => {
+    cornersDb();
+    const r = L.query({ teamId: '1' });
+    assert.deepEqual(r.matches.map(m => [m.team.corners, m.team.corners_conceded, m.team.corners_total]), [[2, 10, 12], [4, 8, 12], [6, 4, 10], [10, 2, 12]]);
+    assert.equal(r.averages.team.corners, 5.5); assert.equal(r.averages.team.corners_conceded, 6); assert.equal(r.averages.team.corners_total, 11.5);
+    assert.equal(r.averages.team.shots_conceded, 12);
+    assert.deepEqual(r.cornersOver['10.5'], { n: 4, over: 3, pct: 75 }); assert.equal(r.cornersOver['8.5'].pct, 100);
+  });
+  await t('corners matchup: for/conceded split home/away, estimate formula, over %, missing rival + Importar flag', () => {
+    cornersDb();
+    const r = L.cornersMatchup({ a: '1', b: '2', venueA: 'home' });
+    assert.equal(r.A.imported, true); assert.equal(r.B.imported, false);
+    assert.deepEqual(r.missing.map(m => [m.id, m.name, m.stored]), [['2', 'Equipo B', 4]]);
+    assert.equal(r.A.home.n, 2); assert.equal(r.A.home.cornersFor, 8); assert.equal(r.A.home.cornersAgainst, 3); assert.equal(r.A.home.total, 11);
+    assert.equal(r.A.away.cornersFor, 3); assert.equal(r.A.away.cornersAgainst, 9);
+    assert.equal(r.A.last5.n, 4); assert.equal(r.A.season.n, 4);
+    // B away (= when A is home): B's corners = 2 and 4 -> for 3 ; B conceded = A's 10 and 6 -> 8
+    assert.equal(r.B.away.n, 2); assert.equal(r.B.away.cornersFor, 3); assert.equal(r.B.away.cornersAgainst, 8);
+    // expected A = avg(A home for 8, B away conceded 8) = 8 ; expected B = avg(B away for 3, A home conceded 3) = 3 ; total 11
+    assert.equal(r.estimate.expectedA, 8); assert.equal(r.estimate.expectedB, 3); assert.equal(r.estimate.total, 11);
+    assert.equal(r.h2h.n, 4); assert.equal(r.h2h.over['10.5'], 75);
+    const sw = L.cornersMatchup({ a: '1', b: '2', venueA: 'away' });
+    // A away for 3, B home conceded: B home games are m3,m4 where B is home... B conceded = A corners away 4,2 -> 3 => expA 3
+    assert.equal(sw.estimate.expectedA, 3);
+    assert.throws(() => L.cornersMatchup({ a: '1' }), /dos equipos/);
+  });
+  await t('UI: Córners sub-view exists, Spanish labels, conceded corners in results', () => {
+    const ui = fs.readFileSync(path.join(__dirname, 'public/lineups.js'), 'utf8');
+    assert.ok(ui.includes('Córners: equipo vs rival') && ui.includes('Córners que concede') && ui.includes('data-lu-imp=') && ui.includes('Importar ${esc(t.name)}'));
+    const srv = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+    assert.ok(/app\.post\('\/api\/admin\/lineups\/corners', h\(r => \{ adminOnly\(r\);/.test(srv));
+  });
   await t('UI: Base de datos tab and Análisis panel are admin-only in the frontend', () => {
     const app = fs.readFileSync(path.join(__dirname, 'public/app.js'), 'utf8'), html = fs.readFileSync(path.join(__dirname, 'public/index.html'), 'utf8');
     assert.ok(app.includes("me.is_admin ? [['basedatos', 'Base de datos'], ['admin', 'Admin']] : []"));
@@ -130,7 +179,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
       const adm = (await call('/setup', null, { username: 'angel', pin: '1234' })).body.token; assert.ok(adm);
       const code = (await call('/admin/invites', adm, {})).body.code;
       const usr = (await call('/register', null, { code, username: 'amigo', pin: '5678' })).body.token; assert.ok(usr);
-      const routes = [['/analysis/1'], ['/admin/lineups/leagues'], ['/admin/lineups/teams?league=esp.1'], ['/admin/lineups/import', { teamId: '86' }], ['/admin/lineups/import/86'], ['/admin/lineups/players/86'], ['/admin/lineups/query', { teamId: '86' }]];
+      const routes = [['/analysis/1'], ['/admin/lineups/leagues'], ['/admin/lineups/teams?league=esp.1'], ['/admin/lineups/import', { teamId: '86' }], ['/admin/lineups/import/86'], ['/admin/lineups/players/86'], ['/admin/lineups/query', { teamId: '86' }], ['/admin/lineups/corners', { a: '86', b: '83' }]];
       for (const [p, b] of routes) {
         const r = await call(p, usr, b); assert.equal(r.status, 403, p); assert.equal(r.body.error, 'Solo el administrador');
         assert.equal((await call(p, null, b)).status, 401, p);

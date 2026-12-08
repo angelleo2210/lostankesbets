@@ -223,7 +223,9 @@ function startImport(teamId, opts) {
 
 // ---------- query ----------
 function storedTeams() {
-  return db.prepare(`SELECT team_id id, MAX(team_name) name, COUNT(*) matches, MIN(m.date) first, MAX(m.date) last FROM lu_team_stats t JOIN lu_matches m USING(event_id) GROUP BY team_id ORDER BY name`).all();
+  return db.prepare(`SELECT team_id id, MAX(team_name) name, COUNT(*) matches, MIN(m.date) first, MAX(m.date) last,
+      EXISTS(SELECT 1 FROM lu_imports i WHERE i.team_id=t.team_id AND i.finished IS NOT NULL AND i.found>0) imported
+    FROM lu_team_stats t JOIN lu_matches m USING(event_id) GROUP BY team_id ORDER BY imported DESC, name`).all().map(r => ({ ...r, imported: !!r.imported }));
 }
 function players(teamId) {
   return db.prepare(`SELECT athlete_id id, MAX(name) name, SUM(starter) starts, SUM(CASE WHEN minutes>0 OR starter=1 THEN 1 ELSE 0 END) apps,
@@ -239,6 +241,9 @@ function filterOptions(teamId) {
     seasons: q('SELECT DISTINCT m.season v FROM lu_team_stats t JOIN lu_matches m USING(event_id) WHERE t.team_id=? AND m.season IS NOT NULL ORDER BY v DESC').map(r => ({ v: r.v, label: seasonLabel(r.v) })),
   };
 }
+const CONC_KEYS = ['corners_conceded', 'corners_total', 'shots_conceded', 'shots_total'];
+const LINES = [8.5, 9.5, 10.5];
+const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : null;
 const TEAM_KEYS = ['corners', 'shots', 'shots_on_target', 'crosses', 'accurate_crosses', 'possession', 'goals_for', 'goals_against', 'long_balls', 'fouls', 'offsides'];
 const PLAYER_KEYS = ['minutes', 'shots', 'shots_on_target', 'goals', 'assists', 'fouls_suffered'];
 const avg = xs => { const v = xs.filter(x => x != null && Number.isFinite(Number(x))).map(Number); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
@@ -261,7 +266,10 @@ function query(f = {}) {
     where.push(`EXISTS(SELECT 1 FROM lu_player_stats x WHERE x.event_id=t.event_id AND x.team_id=t.team_id AND x.athlete_id=? AND ${mode === 'started' ? 'x.starter=1' : '(x.starter=1 OR x.minutes>0 OR x.subbed_in=1)'})`);
     args.push(pid);
   }
-  const rows = db.prepare(`SELECT t.*, m.date, m.competition, m.league, m.season, m.end_minute FROM lu_team_stats t JOIN lu_matches m USING(event_id) WHERE ${where.join(' AND ')} ORDER BY m.date DESC`).all(...args);
+  const rows = db.prepare(`SELECT t.*, m.date, m.competition, m.league, m.season, m.end_minute, o.corners opp_corners, o.shots opp_shots, o.shots_on_target opp_sot, o.crosses opp_crosses
+    FROM lu_team_stats t JOIN lu_matches m USING(event_id) LEFT JOIN lu_team_stats o ON o.event_id=t.event_id AND o.team_id=t.opponent_id
+    WHERE ${where.join(' AND ')} ORDER BY m.date DESC`).all(...args);
+  const add = (a, b) => a == null || b == null ? null : Number(a) + Number(b);
   const pq = db.prepare(`SELECT athlete_id, name, starter, position, minutes, min_in, min_out, shots, shots_on_target, goals, assists, fouls_suffered, yellow, red FROM lu_player_stats WHERE event_id=? AND team_id=? AND athlete_id=?`);
   const names = new Map(pids.map(id => [id, (db.prepare('SELECT name FROM lu_player_stats WHERE team_id=? AND athlete_id=? LIMIT 1').get(teamId, id) || {}).name || id]));
   const matches = rows.map(r => ({
@@ -269,17 +277,76 @@ function query(f = {}) {
     homeAway: r.home_away, opponentId: r.opponent_id, opponent: r.opponent_name, goalsFor: r.goals_for, goalsAgainst: r.goals_against,
     result: r.goals_for == null || r.goals_against == null ? null : r.goals_for > r.goals_against ? 'G' : r.goals_for < r.goals_against ? 'P' : 'E',
     formation: r.formation, endMinute: r.end_minute,
-    team: { ...Object.fromEntries(TEAM_KEYS.map(k => [k, r[k]])), red_cards: (() => { try { return JSON.parse(r.stats_json || '{}').redCards ?? null; } catch { return null; } })() },
+    team: { ...Object.fromEntries(TEAM_KEYS.map(k => [k, r[k]])), red_cards: (() => { try { return JSON.parse(r.stats_json || '{}').redCards ?? null; } catch { return null; } })(),
+      corners_conceded: r.opp_corners ?? null, corners_total: add(r.corners, r.opp_corners), shots_conceded: r.opp_shots ?? null, shots_total: add(r.shots, r.opp_shots) },
     players: pids.map(id => { const p = pq.get(r.event_id, teamId, id); return p ? { id, ...p } : { id, name: names.get(id), absent: true }; }),
   }));
   const n = matches.length;
-  const averages = { team: Object.fromEntries(TEAM_KEYS.map(k => [k, avg(matches.map(m => m.team[k]))])), players: pids.map(id => {
+  const averages = { team: Object.fromEntries(TEAM_KEYS.concat(CONC_KEYS).map(k => [k, avg(matches.map(m => m.team[k]))])), players: pids.map(id => {
     const ps = matches.map(m => m.players.find(p => p.id === id)).filter(p => p && !p.absent);
     return { id, name: names.get(id), matches: ps.length, ...Object.fromEntries(PLAYER_KEYS.map(k => [k, avg(ps.map(p => p[k]))])),
       totals: Object.fromEntries(PLAYER_KEYS.map(k => [k, sum(ps.map(p => p[k]))])) };
   }) };
   const record = { G: matches.filter(m => m.result === 'G').length, E: matches.filter(m => m.result === 'E').length, P: matches.filter(m => m.result === 'P').length };
-  return { teamId, mode, n, record, matches, averages, sampleNote: n < 5 ? 'Muestra pequeña: menos de 5 partidos, tómalo con cuidado.' : null };
+  const ctot = matches.map(m => m.team.corners_total);
+  const overs = Object.fromEntries(LINES.map(l => { const v = ctot.filter(x => x != null); return [String(l), { n: v.length, over: v.filter(x => x > l).length, pct: pct(v.filter(x => x > l).length, v.length) }]; }));
+  return { teamId, mode, n, record, matches, averages, cornersOver: overs, sampleNote: n < 5 ? 'Muestra pequeña: menos de 5 partidos, tómalo con cuidado.' : null };
 }
 
-module.exports = { attach, LEAGUES, SEASONS, seasonLabel, parseMinute, matchEndMinute, playerMinutes, parseSummary, storeParsed, teams, importTeam, startImport, importStatus, storedTeams, players, filterOptions, query, espn, THROTTLE_MS, _setThrottle };
+// ---------- corners: team vs rival ----------
+// All stored finished matches of a team with corners for (own row) and conceded (opponent row of the same match), newest first.
+function teamCornerMatches(teamId, f = {}) {
+  const where = ['t.team_id=?', 'm.completed=1'], args = [String(teamId)];
+  if (f.season) { where.push('m.season=?'); args.push(Number(f.season)); }
+  if (f.competition) { where.push('m.competition=?'); args.push(String(f.competition)); }
+  const mode = f.mode === 'played' ? 'played' : 'started';
+  for (const pid of [...new Set((f.players || []).map(String))].slice(0, 11)) {
+    where.push(`EXISTS(SELECT 1 FROM lu_player_stats x WHERE x.event_id=t.event_id AND x.team_id=t.team_id AND x.athlete_id=? AND ${mode === 'started' ? 'x.starter=1' : '(x.starter=1 OR x.minutes>0 OR x.subbed_in=1)'})`);
+    args.push(pid);
+  }
+  return db.prepare(`SELECT m.event_id, m.date, m.competition, m.season, t.home_away, t.opponent_id, t.opponent_name, t.goals_for, t.goals_against,
+      t.corners cf, o.corners ca, t.shots sf, o.shots sa
+    FROM lu_team_stats t JOIN lu_matches m USING(event_id) LEFT JOIN lu_team_stats o ON o.event_id=t.event_id AND o.team_id=t.opponent_id
+    WHERE ${where.join(' AND ')} ORDER BY m.date DESC`).all(...args).map(r => ({ ...r, ct: r.cf == null || r.ca == null ? null : r.cf + r.ca, st: r.sf == null || r.sa == null ? null : r.sf + r.sa }));
+}
+function cornerSummary(ms) {
+  const v = ms.filter(m => m.ct != null);
+  return { n: ms.length, cornersFor: avg(ms.map(m => m.cf)), cornersAgainst: avg(ms.map(m => m.ca)), total: avg(ms.map(m => m.ct)),
+    over: Object.fromEntries(LINES.map(l => [String(l), pct(v.filter(m => m.ct > l).length, v.length)])) };
+}
+function teamImported(teamId) {
+  // "Imported" = an admin import of this team finished and found matches (lu_imports). Rivals saved only as opponents are not imported.
+  return !!db.prepare('SELECT 1 FROM lu_imports WHERE team_id=? AND finished IS NOT NULL AND found>0 LIMIT 1').get(String(teamId));
+}
+// f: { a, b, venueA: 'home'|'away', season, competition, useLineup, players, mode }
+function cornersMatchup(f = {}) {
+  if (!f.a || !f.b) { const e = new Error('Elige los dos equipos'); e.user = true; throw e; }
+  const a = String(f.a), b = String(f.b), venueA = f.venueA === 'away' ? 'away' : 'home', venueB = venueA === 'home' ? 'away' : 'home';
+  const base = { season: f.season, competition: f.competition };
+  const cur = Math.max(0, ...SEASONS);
+  const lineupOn = !!f.useLineup && Array.isArray(f.players) && f.players.length > 0;
+  const teamBlock = (id, lineup) => {
+    const all = teamCornerMatches(id, { ...base, ...(lineup ? { players: f.players, mode: f.mode } : {}) });
+    const noSeason = f.season ? all : teamCornerMatches(id, { competition: f.competition, ...(lineup ? { players: f.players, mode: f.mode } : {}) });
+    const r = db.prepare('SELECT MAX(team_name) n FROM lu_team_stats WHERE team_id=?').get(id) || {};
+    if (!r.n) r.n = (db.prepare('SELECT MAX(name) n FROM lu_teams WHERE team_id=?').get(id) || {}).n;
+    return { id, name: (r && r.n) || id, imported: teamImported(id), stored: noSeason.length, lineup: !!lineup,
+      all: cornerSummary(all), home: cornerSummary(all.filter(m => m.home_away === 'home')), away: cornerSummary(all.filter(m => m.home_away === 'away')),
+      last5: cornerSummary(all.slice(0, 5)), last10: cornerSummary(all.slice(0, 10)), season: f.season ? null : cornerSummary(all.filter(m => m.season === cur)),
+      matches: all.slice(0, 10).map(m => ({ date: m.date, competition: m.competition, homeAway: m.home_away, opponent: m.opponent_name, goalsFor: m.goals_for, goalsAgainst: m.goals_against, cornersFor: m.cf, cornersAgainst: m.ca, total: m.ct })) };
+  };
+  const A = teamBlock(a, lineupOn), B = teamBlock(b, false);
+  const aV = A[venueA], bV = B[venueB];
+  const mean = (x, y) => x == null || y == null ? null : Math.round((x + y) / 2 * 100) / 100;
+  const expA = mean(aV.cornersFor, bV.cornersAgainst), expB = mean(bV.cornersFor, aV.cornersAgainst);
+  const estimate = { expectedA: expA, expectedB: expB, total: expA == null || expB == null ? null : Math.round((expA + expB) * 100) / 100,
+    venueA, parts: { aFor: aV.cornersFor, aForN: aV.n, bConceded: bV.cornersAgainst, bFor: bV.cornersFor, bForN: bV.n, aConceded: aV.cornersAgainst } };
+  const h2h = teamCornerMatches(a, base).filter(m => String(m.opponent_id) === b);
+  const missing = [A, B].filter(t => !t.imported).map(t => ({ id: t.id, name: t.name, stored: t.stored }));
+  const lineupNames = lineupOn ? [...new Set(f.players.map(String))].slice(0, 11).map(pid => ({ id: pid, name: (db.prepare('SELECT name FROM lu_player_stats WHERE team_id=? AND athlete_id=? LIMIT 1').get(a, pid) || {}).name || pid })) : [];
+  return { A, B, venueA, estimate, lineupNames, h2h: cornerSummary(h2h), h2hMatches: h2h.map(m => ({ date: m.date, homeAway: m.home_away, cornersFor: m.cf, cornersAgainst: m.ca, total: m.ct, competition: m.competition })),
+    missing, seasonCurrent: { v: cur, label: seasonLabel(cur) },
+    formula: `Córners esperados de ${A.name} = promedio(${A.name} córners a favor de ${venueA === 'home' ? 'local' : 'visitante'}; ${B.name} córners que concede de ${venueB === 'home' ? 'local' : 'visitante'}). Igual para ${B.name}. Total esperado = suma.` };
+}
+
+module.exports = { attach, LEAGUES, SEASONS, seasonLabel, parseMinute, matchEndMinute, playerMinutes, parseSummary, storeParsed, teams, importTeam, startImport, importStatus, storedTeams, players, filterOptions, query, cornersMatchup, teamCornerMatches, teamImported, espn, THROTTLE_MS, _setThrottle };

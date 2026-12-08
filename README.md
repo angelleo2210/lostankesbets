@@ -85,3 +85,13 @@ Pestaña **Base de datos**, visible solo para el administrador. Eliges un equipo
 - **Búsqueda:** jugadores que fueron **titulares juntos** (o que **jugaron**, titular o suplente), y filtros de competición, temporada, rival, local/visitante, formación y fechas. Resultado: cantidad de partidos (muestra) y G-E-P, promedios del equipo (córners, tiros, tiros a puerta, centros, posesión, goles) y de cada jugador (minutos, tiros, tiros a puerta, goles, asistencias), y la lista de partidos con el detalle.
 - **Límites:** ESPN no da "ataques" ni "ataques peligrosos"; se usan tiros, centros y córners. No da lado del ataque (izquierda/derecha) ni lesiones. Es una API no oficial: puede cambiar o cortar sin aviso. La temporada "2025" de ESPN incluye el Mundial de Clubes de junio–julio de 2025.
 - Pruebas: `node test_lineups.js` (usa `test-fixtures/` y no hace llamadas reales a ESPN).
+
+### Córners que concede y «Córners: equipo vs rival» (solo administrador)
+
+- **Resultados de Alineaciones:** además de los córners a favor, se muestran los **córners que concede** (los córners del rival en el mismo partido), los **córners totales** del partido, los tiros que concede y los tiros totales, con sus promedios, y el % de partidos con córners totales por encima de 8.5 / 9.5 / 10.5.
+- **Vista «Córners: equipo vs rival»** (botón arriba de Base de datos): elige Equipo A y Equipo B (cada uno con su liga), si A juega de local o de visitante, y la temporada.
+  - Para cada equipo: córners a favor, córners que concede y total medio, en todos los partidos, de local, de visitante, últimos 5, últimos 10 y temporada actual, con el % de partidos por encima de 8.5 / 9.5 / 10.5, y sus últimos 10 partidos.
+  - **Estimación del total:** córners esperados de A = promedio(córners a favor de A en su condición de local/visitante; córners que concede B en la condición contraria). Igual para B. Total esperado = suma. Si jugaron entre ellos, se muestra también el total medio de esos partidos y sus %.
+  - Opción **«Usar para A la alineación elegida en Alineaciones»**: si A es el equipo elegido allí y hay jugadores marcados, las cifras de A solo cuentan los partidos con esos jugadores juntos.
+- **De dónde salen los datos del rival:** al importar un equipo se guardan las estadísticas de **los dos** equipos de cada partido. Por eso un rival que no se ha importado puede tener algunos partidos guardados, pero solo los que jugó contra equipos importados. Un equipo cuenta como «importado» si se hizo una importación suya (`lu_imports`). Si no, la vista avisa y muestra un botón **Importar {equipo}**.
+- Ruta nueva: `POST /api/admin/lineups/corners` (solo administrador: 401 sin sesión, 403 si no es admin).
