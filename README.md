@@ -95,3 +95,12 @@ Pestaña **Base de datos**, visible solo para el administrador. Eliges un equipo
   - Opción **«Usar para A la alineación elegida en Alineaciones»**: si A es el equipo elegido allí y hay jugadores marcados, las cifras de A solo cuentan los partidos con esos jugadores juntos.
 - **De dónde salen los datos del rival:** al importar un equipo se guardan las estadísticas de **los dos** equipos de cada partido. Por eso un rival que no se ha importado puede tener algunos partidos guardados, pero solo los que jugó contra equipos importados. Un equipo cuenta como «importado» si se hizo una importación suya (`lu_imports`). Si no, la vista avisa y muestra un botón **Importar {equipo}**.
 - Ruta nueva: `POST /api/admin/lineups/corners` (solo administrador: 401 sin sesión, 403 si no es admin).
+
+### «Tiros: equipo vs rival» (solo administrador)
+
+- Tercer botón arriba de **Base de datos**: Alineaciones | Córners: equipo vs rival | **Tiros: equipo vs rival**. Los equipos A/B, local/visitante, temporada y la opción de alineación de A se comparten con la vista de córners.
+- Para cada equipo, dos tablas: **tiros totales** y **tiros a puerta**, cada una con a favor / que concede / total del partido, en todos, de local, de visitante, últimos 5, últimos 10 y temporada actual, y sus últimos 10 partidos.
+- Líneas de % por encima: total del partido, tiros 20.5 / 22.5 / 24.5 / 26.5 / 28.5 / 30.5 y a puerta 6.5 / 7.5 / 8.5 / 9.5 / 10.5 / 11.5; del propio equipo, tiros 10.5 / 12.5 / 14.5 / 16.5 / 18.5 y a puerta 3.5 / 4.5 / 5.5 / 6.5 / 7.5. Se añadieron 28.5/30.5 y 10.5/11.5 porque en Madrid y Barça la media del total del partido ronda 28–30 tiros y 11 a puerta.
+- **Estimación** (tiros y a puerta por separado): tiros esperados de A = promedio(tiros a favor de A en su condición; tiros que concede B en la condición contraria). Igual para B. Total = suma. Se muestran los % históricos de cada equipo en su condición y los partidos entre ellos.
+- Mismo aviso + botón **Importar** si un equipo no se ha importado.
+- Ruta nueva: `POST /api/admin/lineups/shots` (solo administrador: 401 sin sesión, 403 si no es admin). Reutiliza la lectura de partidos de la vista de córners (`teamCornerMatches`), que ahora también trae los tiros a puerta de ambos equipos.

@@ -154,6 +154,46 @@ const clone = o => JSON.parse(JSON.stringify(o));
     assert.equal(sw.estimate.expectedA, 3);
     assert.throws(() => L.cornersMatchup({ a: '1' }), /dos equipos/);
   });
+
+  await t('shots matchup: shots and shots on target for/conceded/total, splits, over lines, estimate, h2h, missing rival', () => {
+    const db = freshDb();
+    // [id, date, A home?, A shots, B shots, A sot, B sot]
+    const mkS = (id, date, aHome, sa, sb, ta, tb) => {
+      const A = { id: '1', displayName: 'Equipo A' }, Bo = { id: '2', displayName: 'Equipo B' };
+      const comp = { id, date, status: { type: { completed: true } }, competitors: [{ homeAway: 'home', team: aHome ? A : Bo, score: '1' }, { homeAway: 'away', team: aHome ? Bo : A, score: '0' }] };
+      const st = (sh, so) => [{ name: 'totalShots', value: sh }, { name: 'shotsOnTarget', value: so }];
+      return { header: { season: { year: 2026 }, league: { slug: 'esp.1', shortName: 'LALIGA' }, competitions: [comp] }, keyEvents: [],
+        boxscore: { teams: [{ team: aHome ? A : Bo, statistics: st(aHome ? sa : sb, aHome ? ta : tb) }, { team: aHome ? Bo : A, statistics: st(aHome ? sb : sa, aHome ? tb : ta) }] },
+        rosters: [{ homeAway: 'home', team: aHome ? A : Bo, formation: '4-3-3', roster: [] }, { homeAway: 'away', team: aHome ? Bo : A, formation: '4-3-3', roster: [] }] };
+    };
+    // A home: 20/10 shots (sot 8/3), 16/6 (6/2) ; A away: 12/14 (4/5), 10/18 (3/7)
+    for (const x of [['s1', '2026-09-01T20:00Z', true, 20, 10, 8, 3], ['s2', '2026-09-08T20:00Z', true, 16, 6, 6, 2], ['s3', '2026-09-15T20:00Z', false, 12, 14, 4, 5], ['s4', '2026-09-22T20:00Z', false, 10, 18, 3, 7]]) L.storeParsed(L.parseSummary(mkS(...x)));
+    db.prepare("INSERT INTO lu_imports(team_id, team_name, started, finished, found) VALUES('1','Equipo A',1,2,4)").run();
+    const r = L.shotsMatchup({ a: '1', b: '2', venueA: 'home' });
+    assert.equal(r.A.imported, true); assert.equal(r.B.imported, false); assert.deepEqual(r.missing.map(m => [m.id, m.name, m.stored]), [['2', 'Equipo B', 4]]);
+    const ah = r.A.shots.home; assert.equal(ah.n, 2); assert.equal(ah.for, 18); assert.equal(ah.against, 8); assert.equal(ah.total, 26);
+    assert.equal(ah.overTotal['24.5'], 50); assert.equal(ah.overFor['16.5'], 50); assert.equal(ah.overAgainst['10.5'], 0);
+    const as = r.A.sot.home; assert.equal(as.for, 7); assert.equal(as.against, 2.5); assert.equal(as.total, 9.5);
+    // A home => B away. B's away matches = s1, s2: B conceded = A shots 20, 16 -> 18 ; A home for 18 => expected A = avg(18, 18) = 18
+    // B away for = B shots in s1, s2 = 10, 6 -> 8 ; A home conceded = B shots = 10, 6 -> 8 => expected B = 8 ; total 26
+    assert.equal(r.estimate.shots.expectedA, 18); assert.equal(r.estimate.shots.expectedB, 8); assert.equal(r.estimate.shots.total, 26);
+    // sot: A = avg(A home for 7, B away conceded 8, 6 -> 7) = 7 ; B = avg(B away for 3, 2 -> 2.5 ; A home conceded 3, 2 -> 2.5) = 2.5 ; total 9.5
+    assert.equal(r.estimate.sot.expectedA, 7); assert.equal(r.estimate.sot.expectedB, 2.5); assert.equal(r.estimate.sot.total, 9.5);
+    // swap venue: A away => B home (s3, s4)
+    const sw = L.shotsMatchup({ a: '1', b: '2', venueA: 'away' });
+    // A away for = 12, 10 -> 11 ; B home conceded = A away shots 12, 10 -> 11 => 11 ; B home for = 14, 18 -> 16 ; A away conceded 14, 18 -> 16 => 16 ; total 27
+    assert.equal(sw.estimate.shots.expectedA, 11); assert.equal(sw.estimate.shots.expectedB, 16); assert.equal(sw.estimate.shots.total, 27);
+    assert.equal(r.h2h.n, 4); assert.equal(r.h2h.shots.total, 26.5); assert.equal(r.h2h.sot.total, 9.5);
+    assert.deepEqual(r.estimate.shots.lines.total, [20.5, 22.5, 24.5, 26.5, 28.5, 30.5]); assert.deepEqual(r.estimate.sot.lines.team, [3.5, 4.5, 5.5, 6.5, 7.5]);
+    assert.throws(() => L.shotsMatchup({ a: '1' }), /dos equipos/);
+  });
+  await t('UI: third switch "Tiros: equipo vs rival" and admin-only shots route', () => {
+    const ui = fs.readFileSync(path.join(__dirname, 'public/lineups.js'), 'utf8');
+    assert.ok(ui.includes("['shots', 'Tiros: equipo vs rival']") && ui.includes("S.sub === 'shots'") && ui.includes('/admin/lineups/shots'));
+    assert.ok(ui.includes("['corners', 'Córners: equipo vs rival']"));
+    const srv = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+    assert.ok(/app\.post\('\/api\/admin\/lineups\/shots', h\(r => \{ adminOnly\(r\);/.test(srv));
+  });
   await t('UI: Córners sub-view exists, Spanish labels, conceded corners in results', () => {
     const ui = fs.readFileSync(path.join(__dirname, 'public/lineups.js'), 'utf8');
     assert.ok(ui.includes('Córners: equipo vs rival') && ui.includes('Córners que concede') && ui.includes('data-lu-imp=') && ui.includes('Importar ${esc(t.name)}'));
@@ -179,7 +219,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
       const adm = (await call('/setup', null, { username: 'angel', pin: '1234' })).body.token; assert.ok(adm);
       const code = (await call('/admin/invites', adm, {})).body.code;
       const usr = (await call('/register', null, { code, username: 'amigo', pin: '5678' })).body.token; assert.ok(usr);
-      const routes = [['/analysis/1'], ['/admin/lineups/leagues'], ['/admin/lineups/teams?league=esp.1'], ['/admin/lineups/import', { teamId: '86' }], ['/admin/lineups/import/86'], ['/admin/lineups/players/86'], ['/admin/lineups/query', { teamId: '86' }], ['/admin/lineups/corners', { a: '86', b: '83' }]];
+      const routes = [['/analysis/1'], ['/admin/lineups/leagues'], ['/admin/lineups/teams?league=esp.1'], ['/admin/lineups/import', { teamId: '86' }], ['/admin/lineups/import/86'], ['/admin/lineups/players/86'], ['/admin/lineups/query', { teamId: '86' }], ['/admin/lineups/corners', { a: '86', b: '83' }], ['/admin/lineups/shots', { a: '86', b: '83' }]];
       for (const [p, b] of routes) {
         const r = await call(p, usr, b); assert.equal(r.status, 403, p); assert.equal(r.body.error, 'Solo el administrador');
         assert.equal((await call(p, null, b)).status, 401, p);

@@ -305,10 +305,11 @@ function teamCornerMatches(teamId, f = {}) {
     args.push(pid);
   }
   return db.prepare(`SELECT m.event_id, m.date, m.competition, m.season, t.home_away, t.opponent_id, t.opponent_name, t.goals_for, t.goals_against,
-      t.corners cf, o.corners ca, t.shots sf, o.shots sa
+      t.corners cf, o.corners ca, t.shots sf, o.shots sa, t.shots_on_target tf, o.shots_on_target ta
     FROM lu_team_stats t JOIN lu_matches m USING(event_id) LEFT JOIN lu_team_stats o ON o.event_id=t.event_id AND o.team_id=t.opponent_id
-    WHERE ${where.join(' AND ')} ORDER BY m.date DESC`).all(...args).map(r => ({ ...r, ct: r.cf == null || r.ca == null ? null : r.cf + r.ca, st: r.sf == null || r.sa == null ? null : r.sf + r.sa }));
+    WHERE ${where.join(' AND ')} ORDER BY m.date DESC`).all(...args).map(r => ({ ...r, ct: add2(r.cf, r.ca), st: add2(r.sf, r.sa), tt: add2(r.tf, r.ta) }));
 }
+const add2 = (a, b) => a == null || b == null ? null : Number(a) + Number(b);
 function cornerSummary(ms) {
   const v = ms.filter(m => m.ct != null);
   return { n: ms.length, cornersFor: avg(ms.map(m => m.cf)), cornersAgainst: avg(ms.map(m => m.ca)), total: avg(ms.map(m => m.ct)),
@@ -349,4 +350,63 @@ function cornersMatchup(f = {}) {
     formula: `Córners esperados de ${A.name} = promedio(${A.name} córners a favor de ${venueA === 'home' ? 'local' : 'visitante'}; ${B.name} córners que concede de ${venueB === 'home' ? 'local' : 'visitante'}). Igual para ${B.name}. Total esperado = suma.` };
 }
 
-module.exports = { attach, LEAGUES, SEASONS, seasonLabel, parseMinute, matchEndMinute, playerMinutes, parseSummary, storeParsed, teams, importTeam, startImport, importStatus, storedTeams, players, filterOptions, query, cornersMatchup, teamCornerMatches, teamImported, espn, THROTTLE_MS, _setThrottle };
+// ---------- shots: team vs rival (same structure as corners) ----------
+const SHOT_LINES = {
+  total: [20.5, 22.5, 24.5, 26.5, 28.5, 30.5],  // match total shots
+  team: [10.5, 12.5, 14.5, 16.5, 18.5],         // one team's shots (for or conceded)
+};
+const SOT_LINES = {
+  total: [6.5, 7.5, 8.5, 9.5, 10.5, 11.5],      // match total shots on target
+  team: [3.5, 4.5, 5.5, 6.5, 7.5],              // one team's shots on target
+};
+const overPct = (xs, lines) => { const v = xs.filter(x => x != null); return Object.fromEntries(lines.map(l => [String(l), pct(v.filter(x => x > l).length, v.length)])); };
+// Generic summary for a stat: f = team's own, a = opponent's (conceded), t = match total.
+function statSummary(ms, fk, ak, tk, lines) {
+  return { n: ms.length, for: avg(ms.map(m => m[fk])), against: avg(ms.map(m => m[ak])), total: avg(ms.map(m => m[tk])),
+    overTotal: overPct(ms.map(m => m[tk]), lines.total), overFor: overPct(ms.map(m => m[fk]), lines.team), overAgainst: overPct(ms.map(m => m[ak]), lines.team) };
+}
+function teamNameOf(id) {
+  const r = db.prepare('SELECT MAX(team_name) n FROM lu_team_stats WHERE team_id=?').get(id) || {};
+  return r.n || (db.prepare('SELECT MAX(name) n FROM lu_teams WHERE team_id=?').get(id) || {}).n || id;
+}
+const mean2 = (x, y) => x == null || y == null ? null : Math.round((x + y) / 2 * 100) / 100;
+// f: { a, b, venueA: 'home'|'away', season, competition, useLineup, players, mode }
+function shotsMatchup(f = {}) {
+  if (!f.a || !f.b) { const e = new Error('Elige los dos equipos'); e.user = true; throw e; }
+  const a = String(f.a), b = String(f.b), venueA = f.venueA === 'away' ? 'away' : 'home', venueB = venueA === 'home' ? 'away' : 'home';
+  const base = { season: f.season, competition: f.competition };
+  const cur = Math.max(0, ...SEASONS);
+  const lineupOn = !!f.useLineup && Array.isArray(f.players) && f.players.length > 0;
+  const split = (all, sum) => ({ all: sum(all), home: sum(all.filter(m => m.home_away === 'home')), away: sum(all.filter(m => m.home_away === 'away')),
+    last5: sum(all.slice(0, 5)), last10: sum(all.slice(0, 10)), season: f.season ? null : sum(all.filter(m => m.season === cur)) });
+  const teamBlock = (id, lineup) => {
+    const lf = lineup ? { players: f.players, mode: f.mode } : {};
+    const all = teamCornerMatches(id, { ...base, ...lf });
+    const noSeason = f.season ? all : teamCornerMatches(id, { competition: f.competition, ...lf });
+    return { id, name: teamNameOf(id), imported: teamImported(id), stored: noSeason.length, lineup: !!lineup,
+      shots: split(all, ms => statSummary(ms, 'sf', 'sa', 'st', SHOT_LINES)),
+      sot: split(all, ms => statSummary(ms, 'tf', 'ta', 'tt', SOT_LINES)),
+      matches: all.slice(0, 10).map(m => ({ date: m.date, competition: m.competition, homeAway: m.home_away, opponent: m.opponent_name, goalsFor: m.goals_for, goalsAgainst: m.goals_against,
+        shotsFor: m.sf, shotsAgainst: m.sa, shotsTotal: m.st, sotFor: m.tf, sotAgainst: m.ta, sotTotal: m.tt })) };
+  };
+  const A = teamBlock(a, lineupOn), B = teamBlock(b, false);
+  const est = (k, lines) => {
+    const aV = A[k][venueA], bV = B[k][venueB];
+    const expectedA = mean2(aV.for, bV.against), expectedB = mean2(bV.for, aV.against);
+    return { expectedA, expectedB, total: expectedA == null || expectedB == null ? null : Math.round((expectedA + expectedB) * 100) / 100,
+      parts: { aFor: aV.for, aForN: aV.n, bConceded: bV.against, bFor: bV.for, bForN: bV.n, aConceded: aV.against },
+      // historical over % around the estimate: A's split, B's split and the head-to-head
+      context: { a: { overFor: aV.overFor, overTotal: aV.overTotal, n: aV.n }, b: { overFor: bV.overFor, overTotal: bV.overTotal, n: bV.n } }, lines };
+  };
+  const h2h = teamCornerMatches(a, base).filter(m => String(m.opponent_id) === b);
+  const missing = [A, B].filter(t => !t.imported).map(t => ({ id: t.id, name: t.name, stored: t.stored }));
+  const lineupNames = lineupOn ? [...new Set(f.players.map(String))].slice(0, 11).map(pid => ({ id: pid, name: (db.prepare('SELECT name FROM lu_player_stats WHERE team_id=? AND athlete_id=? LIMIT 1').get(a, pid) || {}).name || pid })) : [];
+  const vl = v => v === 'home' ? 'local' : 'visitante';
+  return { A, B, venueA, lineupNames, missing, seasonCurrent: { v: cur, label: seasonLabel(cur) },
+    estimate: { shots: est('shots', SHOT_LINES), sot: est('sot', SOT_LINES) },
+    h2h: { n: h2h.length, shots: statSummary(h2h, 'sf', 'sa', 'st', SHOT_LINES), sot: statSummary(h2h, 'tf', 'ta', 'tt', SOT_LINES) },
+    h2hMatches: h2h.map(m => ({ date: m.date, competition: m.competition, homeAway: m.home_away, shotsFor: m.sf, shotsAgainst: m.sa, shotsTotal: m.st, sotFor: m.tf, sotAgainst: m.ta, sotTotal: m.tt })),
+    formula: `Tiros esperados de ${A.name} = promedio(${A.name} tiros a favor de ${vl(venueA)}; ${B.name} tiros que concede de ${vl(venueB)}). Igual para ${B.name}. Total esperado = suma. Igual para tiros a puerta.` };
+}
+
+module.exports = { attach, LEAGUES, SEASONS, seasonLabel, parseMinute, matchEndMinute, playerMinutes, parseSummary, storeParsed, teams, importTeam, startImport, importStatus, storedTeams, players, filterOptions, query, cornersMatchup, shotsMatchup, SHOT_LINES, SOT_LINES, teamCornerMatches, teamImported, espn, THROTTLE_MS, _setThrottle };
