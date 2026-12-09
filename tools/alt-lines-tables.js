@@ -1,0 +1,21 @@
+// Prints example ladders (markdown). Usage: node tools/alt-lines-tables.js
+const A = require('../alt-lines');
+const O = (odds, point, id, label) => ({ id, outcome: label, label, odds, point });
+const f = o => (o > 0 ? '+' : '') + o, p = x => (x > 0 ? '+' : '') + x;
+const totals = (title, line, note) => { const l = A.ladder(line); console.log(`\n### ${title}\n${note || ''} (${l.kind}, ${Object.entries(l.info).map(([k, v]) => k + '=' + (+v).toFixed(3)).join(', ')}, overround ${(l.margin * 100).toFixed(1)}%)\n\n| Line | Over | Under |\n|---|---|---|`);
+  for (const s of l.steps) { const [a, b] = Object.values(s.odds); console.log(`| ${a.point}${s.shift === 0 ? ' (API)' : ''} | ${f(a.odds)} | ${f(b.odds)} |`); } };
+const spread = (title, line, sib, names) => { const l = A.ladder(line, sib); console.log(`\n### ${title}\n(${l.kind}, ${Object.entries(l.info).map(([k, v]) => k + '=' + (typeof v === 'number' ? v.toFixed(3) : v)).join(', ')}, overround ${(l.margin * 100).toFixed(1)}%)\n\n| ${names[0]} | odds | ${names[1]} | odds |\n|---|---|---|---|`);
+  for (const s of l.steps) { const [a, b] = Object.entries(s.odds).map(([, v]) => v); console.log(`| ${p(a.point)}${s.shift === 0 ? ' (API)' : ''} | ${f(a.odds)} | ${p(b.point)} | ${f(b.odds)} |`); } };
+const T = (over, under, L, e = {}) => ({ market: 'totals', sport: 'soccer', unit: 'goles', options: [O(over, L, 1, 'Over'), O(under, L, 2, 'Under')], ...e });
+totals('Soccer total 3.5, API Over +120 / Under -140', T(120, -140, 3.5));
+totals('Soccer total 2.5, API Over -110 / Under -110', T(-110, -110, 2.5));
+totals('Soccer total 3.5, zero margin +-152 (brief sanity case: lambda 3.2)', T(152, -152, 3.5));
+totals('Corners 9.5, API Over -115 / Under -105 (+2.5% margin)', T(-115, -105, 9.5, { unit: 'corners' }));
+totals('NBA total 224.5, API -110 / -110', T(-110, -110, 224.5, { sport: 'basketball', unit: 'puntos' }));
+spread('NBA spread Celtics -6.5, API -110 / -110', { market: 'spreads', sport: 'basketball', home: 'Celtics', away: 'Knicks', options: [O(-110, -6.5, 3, 'Celtics'), O(-110, 6.5, 4, 'Knicks')] }, [], ['Celtics', 'Knicks']);
+const nhlT = { market: 'totals', sport: 'hockey', unit: 'goles', options: [O(-115, 6.5, 5, 'Over'), O(-105, 6.5, 6, 'Under')] };
+totals('NHL total 6.5, API Over -115 / Under -105', nhlT);
+const puck = { market: 'spreads', sport: 'hockey', unit: 'goles', home: 'Bruins', away: 'Rangers', options: [O(150, -1.5, 7, 'Bruins'), O(-180, 1.5, 8, 'Rangers')] };
+spread('NHL puck line Bruins -1.5 (+150) / Rangers +1.5 (-180), with the 6.5 total', puck, [nhlT, puck], ['Bruins', 'Rangers']);
+const sT = T(-120, 100, 2.5, { id: 11 }), sH = { market: 'spreads', sport: 'soccer', unit: 'goles', home: 'Madrid', away: 'Getafe', options: [O(-130, -0.5, 13, 'Madrid'), O(110, 0.5, 14, 'Getafe')] };
+spread('Soccer handicap Madrid -0.5 (-130) / Getafe +0.5 (+110), total 2.5 (-120/+100)', sH, [sT, sH], ['Madrid', 'Getafe']);

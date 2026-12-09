@@ -5,6 +5,7 @@ const Sgp = require('./public/sgp');
 const AV = require('./public/avatar'); const ST = require('./public/store');
 const Roulette = require('./roulette');
 const AutoSettle = require('./auto-settle');
+const AltLines = require('./alt-lines');
 const START_COINS = 50000; const BONUS = 5000, BONUS_MS = 24 * 3600 * 1000; const MAX_TOPUP = 10000000;
 const PODIUM_MIN_SETTLED = 0; // owner t628: sin mínimo de apuestas para el top 3
 
@@ -142,6 +143,10 @@ function open(file = 'data.db') {
     if (!cols.includes('sel_key')) db.exec(`ALTER TABLE ${t} ADD COLUMN sel_key TEXT`);
     if (!cols.includes('rank_qualifies')) db.exec(`ALTER TABLE ${t} ADD COLUMN rank_qualifies INTEGER`);
   }
+
+  // Alternate ("ajustada") lines: the point the user actually bet on. NULL = the API line (all legacy bets).
+  for (const t of ['bets', 'parlay_legs']) if (!db.prepare(`PRAGMA table_info(${t})`).all().some(c => c.name === 'point')) db.exec(`ALTER TABLE ${t} ADD COLUMN point REAL`);
+  for (const c of ['result_home', 'result_away']) if (!db.prepare('PRAGMA table_info(lines)').all().some(x => x.name === c)) db.exec(`ALTER TABLE lines ADD COLUMN ${c} REAL`);
 
   let tick = 0; const now = () => Date.now() * 1000 + (tick++ % 1000);
   if (!ucols.includes('last_bonus')) db.exec('ALTER TABLE users ADD COLUMN last_bonus INTEGER');
@@ -367,6 +372,24 @@ function open(file = 'data.db') {
         return { paused: !!paused }; }); },
   };
 
+  // ---- alternate lines: server-side pricing helpers ----
+  const lineFull = lineId => { const l = db.prepare('SELECT * FROM lines WHERE id=?').get(lineId); return l && { ...l, options: db.prepare('SELECT * FROM options WHERE line_id=? ORDER BY id').all(l.id) }; };
+  const outcomeOf = (lf, optionId) => { const o = lf.options.find(x => x.id === Number(optionId)); return String((o && (o.outcome || o.label)) || ''); };
+  const adjLabel = (lineId, optionId, point) => { const m = db.prepare('SELECT market FROM lines WHERE id=?').get(lineId), o = db.prepare('SELECT label, outcome FROM options WHERE id=?').get(optionId);
+    return Markets.label(m.market, { label: o.outcome || o.label, outcome: o.outcome || o.label, point }); };
+  const eventSiblings = l => (l.event_id != null && String(l.event_id) !== '')
+    ? db.prepare("SELECT id FROM lines WHERE event_id=? AND kind=? AND status IN ('open','closed') ORDER BY id").all(l.event_id, l.kind).map(r => lineFull(r.id)) : [l];
+  // Returns { odds, point|null }: the API odds, or the odds recomputed here for the chosen alternate point.
+  // `shown` is the odds the client displayed; if it differs from our price the bet is refused (never trust client odds).
+  const priceChoice = (o, chosenPoint, shown) => {
+    let odds = o.odds, point = null;
+    if (chosenPoint != null && chosenPoint !== '') {
+      const l = lineFull(o.line_id), q = AltLines.quote(l, eventSiblings(l), o.id, chosenPoint);
+      if (q.adjusted) { odds = q.odds; point = q.point; }
+    }
+    if (shown != null && shown !== '' && Number(shown) !== odds) err(`La cuota cambió a ${odds > 0 ? '+' : ''}${odds}. Revisa tu boleto y vuelve a intentar`);
+    return { odds, point };
+  };
   const selKeyFrom = (l, o) => {
     const ev = l.event_id != null && String(l.event_id) !== '' ? `${l.kind}:${l.event_id}` : `line:${l.line_id ?? l.id}`;
     const m = l.market || '';
@@ -375,18 +398,18 @@ function open(file = 'data.db') {
     const pt = (o.point == null || o.point === '') ? '' : String(o.point);
     return `b:${ev}|${m}|${prop}|${out}|${pt}`;
   };
-  const betSelKey = (lineId, optionId) => {
+  const betSelKey = (lineId, optionId, adjPoint) => {
     const l = db.prepare('SELECT id, event_id, kind, market, prop_title FROM lines WHERE id=?').get(lineId);
     const o = db.prepare('SELECT outcome, label, point FROM options WHERE id=?').get(optionId);
-    return selKeyFrom(l, o);
+    return selKeyFrom(l, adjPoint == null ? o : { ...o, point: adjPoint });
   };
   const parlaySelKey = pid => {
-    const legs = db.prepare('SELECT line_id, option_id FROM parlay_legs WHERE parlay_id=?').all(pid);
-    return 'p:' + legs.map(g => betSelKey(g.line_id, g.option_id)).sort().join('&');
+    const legs = db.prepare('SELECT line_id, option_id, point FROM parlay_legs WHERE parlay_id=?').all(pid);
+    return 'p:' + legs.map(g => betSelKey(g.line_id, g.option_id, g.point)).sort().join('&');
   };
-  const resolvedSelKey = (kind, row) => row.sel_key || (kind === 'bet' ? betSelKey(row.line_id, row.option_id) : parlaySelKey(row.id));
+  const resolvedSelKey = (kind, row) => row.sel_key || (kind === 'bet' ? betSelKey(row.line_id, row.option_id, row.point) : parlaySelKey(row.id));
   const hasCreditedWin = (uid, key, exceptKind, exceptId) => {
-    for (const b of db.prepare("SELECT id, sel_key, line_id, option_id FROM bets WHERE user_id=? AND status='won' AND (rank_credit IS NULL OR rank_credit=1)").all(uid)) {
+    for (const b of db.prepare("SELECT id, sel_key, line_id, option_id, point FROM bets WHERE user_id=? AND status='won' AND (rank_credit IS NULL OR rank_credit=1)").all(uid)) {
       if (exceptKind === 'bet' && b.id === exceptId) continue;
       if (resolvedSelKey('bet', b) === key) return true;
     }
@@ -397,7 +420,7 @@ function open(file = 'data.db') {
     return false;
   };
   const assignRankCredit = (kind, row) => {
-    const key = kind === 'bet' ? betSelKey(row.line_id, row.option_id) : parlaySelKey(row.id);
+    const key = kind === 'bet' ? betSelKey(row.line_id, row.option_id, row.point) : parlaySelKey(row.id);
     const qualifies = row.rank_qualifies !== 0; // NULL (legacy) and 1 qualify; 0 does not
     const credit = (!qualifies || hasCreditedWin(row.user_id, key, kind, row.id)) ? 0 : 1;
     db.prepare(`UPDATE ${kind === 'bet' ? 'bets' : 'parlays'} SET sel_key=?, rank_credit=? WHERE id=?`).run(key, credit, row.id);
@@ -408,7 +431,7 @@ function open(file = 'data.db') {
     if (!['open', 'won'].includes(row.status)) return false;
     const earlierOpen = (table, knd, extra) => db.prepare(`SELECT id, sel_key${extra} FROM ${table} WHERE user_id=? AND id<? AND status='open'`).all(uid, row.id)
       .some(o => resolvedSelKey(knd, o) === key);
-    if (earlierOpen('bets', 'bet', ', line_id, option_id') || earlierOpen('parlays', 'parlay', '')) return true;
+    if (earlierOpen('bets', 'bet', ', line_id, option_id, point') || earlierOpen('parlays', 'parlay', '')) return true;
     return hasCreditedWin(uid, key, kind, row.id);
   };
 
@@ -717,25 +740,41 @@ function open(file = 'data.db') {
         db.prepare("UPDATE lines SET status='pushed' WHERE id=?").run(l.id);
       });
     },
+    // lines() plus the computed alternate-line ladder (`alt`) for adjustable half-point totals/spreads.
+    linesWithAlt(statusFilter) {
+      const ls = api.lines(statusFilter), byEv = new Map();
+      for (const l of ls) if (l.event_id != null && String(l.event_id) !== '') { const k = `${l.kind}:${l.event_id}`; (byEv.get(k) || byEv.set(k, []).get(k)).push(l); }
+      return ls.map(l => { if (!['open', 'closed'].includes(l.status) || !['totals', 'spreads'].includes(l.market)) return l;
+        let alt = null; try { alt = AltLines.ladder(l, byEv.get(`${l.kind}:${l.event_id}`) || [l]); } catch { alt = null; }
+        return alt ? { ...l, alt } : l; });
+    },
+    // open bets / parlay legs sitting on an adjusted line, per line (admin needs the final score to settle those)
+    adjustedOpenCounts() {
+      const out = {};
+      for (const r of db.prepare("SELECT line_id, COUNT(*) n FROM bets WHERE status='open' AND point IS NOT NULL GROUP BY line_id").all()) out[r.line_id] = (out[r.line_id] || 0) + r.n;
+      for (const r of db.prepare("SELECT line_id, COUNT(*) n FROM parlay_legs WHERE status='open' AND point IS NOT NULL GROUP BY line_id").all()) out[r.line_id] = (out[r.line_id] || 0) + r.n;
+      return out;
+    },
     lines(statusFilter) {
       const ls = db.prepare(`SELECT * FROM lines ${statusFilter ? 'WHERE status IN (' + statusFilter.map(() => '?').join(',') + ')' : ''} ORDER BY id DESC`).all(...(statusFilter || []));
       const t = Date.now();
       return Markets.sortLinesByStart(ls.map(l => ({ ...l, paused: isPaused(l), started: hasStarted(l, t), options: db.prepare('SELECT * FROM options WHERE line_id=?').all(l.id) })), t);
     },
-    placeBet(userId, optionId, stake, t = Date.now()) {
+    placeBet(userId, optionId, stake, t = Date.now(), adj = null) {
       stake = Number(stake);
       if (!Number.isInteger(stake) || stake <= 0) err('La apuesta debe ser un número entero mayor que 0');
       return tx(() => {
         const o = db.prepare('SELECT o.*, l.status, l.event_id, l.kind, l.market, l.home, l.away, l.starts FROM options o JOIN lines l ON l.id=o.line_id WHERE o.id=?').get(Number(optionId));
         if (!o) err('Opción no existe'); if (o.status !== 'open') err('Esta línea ya no acepta apuestas'); if (isPaused(o)) err(PAUSED_MSG); if (hasStarted(o, t)) err(STARTED_MSG);
+        const pr = priceChoice(o, adj && adj.point, adj && adj.odds);
         const u = db.prepare('SELECT coins FROM users WHERE id=?').get(userId);
         if (u.coins < stake) err('No tienes suficientes monedas');
         db.prepare('UPDATE users SET coins=coins-? WHERE id=?').run(stake, userId);
-        const rankOk = api.rankingPoints(userId) < RANK_POINTS_GATE || oddsQualify(o.odds) ? 1 : 0;
-        return Number(db.prepare('INSERT INTO bets(user_id,line_id,option_id,stake,odds,ts,rank_qualifies) VALUES(?,?,?,?,?,?,?)').run(userId, o.line_id, o.id, stake, o.odds, now(), rankOk).lastInsertRowid);
+        const rankOk = api.rankingPoints(userId) < RANK_POINTS_GATE || oddsQualify(pr.odds) ? 1 : 0;
+        return Number(db.prepare('INSERT INTO bets(user_id,line_id,option_id,stake,odds,ts,rank_qualifies,point) VALUES(?,?,?,?,?,?,?,?)').run(userId, o.line_id, o.id, stake, pr.odds, now(), rankOk, pr.point).lastInsertRowid);
       });
     },
-    placeParlay(userId, optionIds, stake, t = Date.now()) {
+    placeParlay(userId, optionIds, stake, t = Date.now(), adj = null) {
       stake = Number(stake);
       if (!Array.isArray(optionIds) || optionIds.length < 2 || optionIds.length > 15) err('El parlay debe tener de 2 a 15 selecciones');
       const ids = optionIds.map(Number);
@@ -744,7 +783,9 @@ function open(file = 'data.db') {
       return tx(() => {
         const legs = ids.map(id => {
           const o = db.prepare('SELECT o.*, l.status, l.event_id, l.kind, l.market, l.home, l.away, l.starts FROM options o JOIN lines l ON l.id=o.line_id WHERE o.id=?').get(id);
-          if (!o) err('Opción no existe'); if (o.status !== 'open') err('Una de las líneas ya no acepta apuestas'); if (isPaused(o)) err(PAUSED_MSG); if (hasStarted(o, t)) err(STARTED_MSG); return o;
+          if (!o) err('Opción no existe'); if (o.status !== 'open') err('Una de las líneas ya no acepta apuestas'); if (isPaused(o)) err(PAUSED_MSG); if (hasStarted(o, t)) err(STARTED_MSG);
+          const pr = priceChoice(o, adj && adj.points && adj.points[id], adj && adj.odds && adj.odds[id]);
+          return pr.point == null ? o : { ...o, odds: pr.odds, point: pr.point, adjusted: true };
         });
         if (new Set(legs.map(o => o.line_id)).size !== legs.length) err('Solo una selección por línea');
         const legMeta = legs.map(o => ({ event: o.event_id ? `${o.kind}:${o.event_id}` : null, line: o.line_id, market: o.market, home: o.home, away: o.away, outcome: o.outcome, label: o.label, point: o.point, option: o.id, odds: o.odds })); { const e = Markets.sameEventError(legMeta); if (e) err(e); }
@@ -758,15 +799,16 @@ function open(file = 'data.db') {
         const combinedDec = q.modeled ? q.dec : legs.reduce((m, o) => m * dec(o.odds), 1);
         const rankOk = api.rankingPoints(userId) < RANK_POINTS_GATE || oddsQualify(toAmerican(combinedDec)) ? 1 : 0;
         const pid = Number(db.prepare('INSERT INTO parlays(user_id,stake,ts,same_event,pricing,odds_dec,rank_qualifies) VALUES(?,?,?,?,?,?,?)').run(userId, stake, now(), Markets.hasSameEvent(legMeta) ? 1 : 0, q.modeled ? JSON.stringify({ version: Sgp.VERSION, groups: q.groups }) : null, q.modeled ? q.dec : null, rankOk).lastInsertRowid);
-        for (const o of legs) db.prepare('INSERT INTO parlay_legs(parlay_id,line_id,option_id,odds) VALUES(?,?,?,?)').run(pid, o.line_id, o.id, o.odds);
+        for (const o of legs) db.prepare('INSERT INTO parlay_legs(parlay_id,line_id,option_id,odds,point) VALUES(?,?,?,?,?)').run(pid, o.line_id, o.id, o.odds, o.adjusted ? o.point : null);
         return pid;
       });
     },
-    _parlayLegs(lineId, winnerId) {
-      // winnerId null => cancelled
-      const touched = new Set();
+    _parlayLegs(lineId, winnerId, score = null) {
+      // winnerId null => cancelled. Legs on an adjusted line are graded against the chosen point with the final score (a push cancels the leg).
+      const touched = new Set(), lf = score ? lineFull(lineId) : null;
       for (const g of db.prepare("SELECT * FROM parlay_legs WHERE line_id=? AND status='open'").all(lineId)) {
-        const st = winnerId == null ? 'cancelled' : g.option_id === winnerId ? 'won' : 'lost';
+        let st = winnerId == null ? 'cancelled' : g.option_id === winnerId ? 'won' : 'lost';
+        if (winnerId != null && g.point != null) st = ({ won: 'won', lost: 'lost', push: 'cancelled' })[AltLines.grade(lf, outcomeOf(lf, g.option_id), g.point, score)];
         db.prepare('UPDATE parlay_legs SET status=? WHERE id=?').run(st, g.id); touched.add(g.parlay_id);
       }
       for (const pid of touched) {
@@ -784,7 +826,8 @@ function open(file = 'data.db') {
       }
     },
     myParlays: (uid, t = Date.now()) => db.prepare('SELECT * FROM parlays WHERE user_id=? ORDER BY id DESC').all(uid).map(p => {
-      const legs = db.prepare('SELECT g.*, l.title, l.home, l.away, l.starts, l.status AS line_status, o.label FROM parlay_legs g JOIN lines l ON l.id=g.line_id JOIN options o ON o.id=g.option_id WHERE g.parlay_id=? ORDER BY g.id').all(p.id);
+      const legs = db.prepare('SELECT g.*, l.title, l.home, l.away, l.starts, l.status AS line_status, o.label FROM parlay_legs g JOIN lines l ON l.id=g.line_id JOIN options o ON o.id=g.option_id WHERE g.parlay_id=? ORDER BY g.id').all(p.id)
+        .map(g => g.point == null ? g : { ...g, adjusted: true, label: adjLabel(g.line_id, g.option_id, g.point) });
       const d = p.pricing ? modeledFactor(p, legs).d : legs.filter(g => g.status !== 'cancelled').reduce((m, g) => m * dec(g.odds), 1);
       const { pricing, ...pp } = p;
       const cancellable = p.status === 'open' && legs.every(g => ['open','closed'].includes(g.line_status) && !hasStarted(g, t));
@@ -821,21 +864,36 @@ function open(file = 'data.db') {
       });
     },
     closeLine(id) { if (db.prepare("UPDATE lines SET status='closed' WHERE id=? AND status='open'").run(id).changes !== 1) err('La línea no está abierta'); },
-    settleLine(id, winnerOptionId) {
+    // score {home, away} is required only when open bets/parlay legs sit on an adjusted line (point NOT NULL); it is checked
+    // against the winner option, so the adjusted bets are graded against their own chosen line.
+    settleLine(id, winnerOptionId, score = null) {
       return tx(() => {
         const l = db.prepare('SELECT * FROM lines WHERE id=?').get(Number(id));
         if (!l) err('Línea no existe'); if (!['open', 'closed'].includes(l.status)) err('Esta línea ya fue liquidada o cancelada');
         if (!db.prepare('SELECT 1 FROM options WHERE id=? AND line_id=?').get(Number(winnerOptionId), l.id)) err('Opción ganadora inválida');
-        db.prepare("UPDATE lines SET status='settled', winner=? WHERE id=?").run(Number(winnerOptionId), l.id);
+        const adjOpen = db.prepare("SELECT (SELECT COUNT(*) FROM bets WHERE line_id=? AND status='open' AND point IS NOT NULL) + (SELECT COUNT(*) FROM parlay_legs WHERE line_id=? AND status='open' AND point IS NOT NULL) AS n").get(l.id, l.id).n;
+        let sc = null;
+        if (score != null && typeof score === 'object') { const h = Number(score.home), a = Number(score.away); if (Number.isFinite(h) && Number.isFinite(a) && h >= 0 && a >= 0 && score.home !== '' && score.away !== '') sc = { home: h, away: a }; }
+        if (adjOpen && !sc) err('Esta línea tiene apuestas con línea ajustada: ingresa el marcador final (local y visitante) para liquidarla');
+        const lf = lineFull(l.id);
+        if (adjOpen && sc && ['totals', 'spreads'].includes(l.market)) {
+          const w = lf.options.find(o => o.id === Number(winnerOptionId));
+          if (AltLines.grade(lf, outcomeOf(lf, w.id), Number(w.point), sc) !== 'won') err('El marcador no coincide con la opción ganadora de la línea original');
+        }
+        db.prepare("UPDATE lines SET status='settled', winner=?, result_home=?, result_away=? WHERE id=?").run(Number(winnerOptionId), sc ? sc.home : null, sc ? sc.away : null, l.id);
         for (const b of db.prepare("SELECT * FROM bets WHERE line_id=? AND status='open' ORDER BY id").all(l.id)) {
-          if (b.option_id === Number(winnerOptionId)) {
+          const res = b.point != null ? AltLines.grade(lf, outcomeOf(lf, b.option_id), b.point, sc) : (b.option_id === Number(winnerOptionId) ? 'won' : 'lost');
+          if (res === 'push') {
+            db.prepare("UPDATE bets SET status='refunded', payout=?, ts=? WHERE id=?").run(b.stake, now(), b.id);
+            db.prepare('UPDATE users SET coins=coins+? WHERE id=?').run(b.stake, b.user_id);
+          } else if (res === 'won') {
             const pay = b.stake + profit(b.stake, b.odds);
             db.prepare("UPDATE bets SET status='won', payout=?, ts=? WHERE id=?").run(pay, now(), b.id);
             assignRankCredit('bet', b);
             winCredit(b.user_id, pay, b.stake, `bet#${b.id}`);
           } else db.prepare("UPDATE bets SET status='lost', ts=? WHERE id=?").run(now(), b.id);
         }
-        api._parlayLegs(l.id, Number(winnerOptionId)); api.refreshRanks();
+        api._parlayLegs(l.id, Number(winnerOptionId), sc); api.refreshRanks();
       });
     },
     cancelLine(id) {
@@ -859,7 +917,7 @@ function open(file = 'data.db') {
         const action = raw && raw.action;
         try {
           if (!Number.isFinite(id) || id <= 0) err('Línea inválida');
-          if (action === 'settle') api.settleLine(id, raw.optionId);
+          if (action === 'settle') api.settleLine(id, raw.optionId, raw.score);
           else if (action === 'push') api.pushLine(id);
           else if (action === 'cancel') api.cancelLine(id);
           else err('Acción no válida');
@@ -873,7 +931,7 @@ function open(file = 'data.db') {
     },
     myBets: (uid, t = Date.now()) => {
       const rows = db.prepare('SELECT b.*, l.title, l.kind, l.home, l.away, l.starts, l.status AS line_status, o.label FROM bets b JOIN lines l ON l.id=b.line_id JOIN options o ON o.id=b.option_id WHERE b.user_id=? ORDER BY b.id DESC').all(uid);
-      return rows.map(b => ({ ...b, cancellable: b.status === 'open' && ['open','closed'].includes(b.line_status) && !hasStarted(b, t), repeatNoPoints: isRepeatNoPoints(uid, 'bet', b, b.sel_key || betSelKey(b.line_id, b.option_id)), rankQualifies: b.rank_qualifies !== 0 }));
+      return rows.map(b => ({ ...b, ...(b.point != null ? { adjusted: true, label: adjLabel(b.line_id, b.option_id, b.point) } : {}), cancellable: b.status === 'open' && ['open','closed'].includes(b.line_status) && !hasStarted(b, t), repeatNoPoints: isRepeatNoPoints(uid, 'bet', b, b.sel_key || betSelKey(b.line_id, b.option_id)), rankQualifies: b.rank_qualifies !== 0 }));
     },
     setProfile(uid, avatar, displayName, facialHair, cosmetics, avatarCfg) {
       let cos, acfg;
@@ -942,7 +1000,7 @@ function open(file = 'data.db') {
         }
         return out;
       };
-      const bets = db.prepare(`SELECT id, sel_key, line_id, option_id, status, rank_qualifies, ${tsExpr} AS ots FROM bets WHERE user_id=? AND status IN ('won','lost') ORDER BY id`).all(uid);
+      const bets = db.prepare(`SELECT id, sel_key, line_id, option_id, point, status, rank_qualifies, ${tsExpr} AS ots FROM bets WHERE user_id=? AND status IN ('won','lost') ORDER BY id`).all(uid);
       const parlays = db.prepare(`SELECT id, sel_key, status, rank_qualifies, ${tsExpr} AS ots FROM parlays WHERE user_id=? AND status IN ('won','lost') ORDER BY id`).all(uid);
       return pick('bet', bets).concat(pick('parlay', parlays)).sort((a, b) => a.ts - b.ts || a.id - b.id);
     },
@@ -1300,7 +1358,7 @@ function open(file = 'data.db') {
           return { key: resolvedSelKey(kind, rows.find(r => r.id === g[0].id)), tickets: g, creditedId: won[0] ? won[0].id : (open[0] && open[0].id), wonCount: won.length, openCount: open.length };
         }).filter(g => g.wonCount > 1 || g.openCount > 1 || (g.wonCount && g.openCount));
       };
-      const wonB = db.prepare("SELECT id, sel_key, line_id, option_id, status, stake, payout FROM bets WHERE user_id=? AND status IN ('won','open') ORDER BY id").all(u.id);
+      const wonB = db.prepare("SELECT id, sel_key, line_id, option_id, point, status, stake, payout FROM bets WHERE user_id=? AND status IN ('won','open') ORDER BY id").all(u.id);
       const wonP = db.prepare("SELECT id, sel_key, status, stake, payout FROM parlays WHERE user_id=? AND status IN ('won','open') ORDER BY id").all(u.id);
       const groups = groupMap('bet', wonB).concat(groupMap('parlay', wonP));
       if (rawWins === uniqueWins && !groups.length) continue;
@@ -1344,7 +1402,7 @@ function open(file = 'data.db') {
           return { key: resolvedSelKey(kind, rows.find(r => r.id === g[0].id)), tickets: g, creditedId: rep && rep.id, wonCount: won.length, lostCount: lost.length, openCount: open.length };
         }).filter(g => g.wonCount + g.lostCount + g.openCount > 1);
       };
-      const rowsB = db.prepare("SELECT id, sel_key, line_id, option_id, status, stake, payout FROM bets WHERE user_id=? AND status IN ('won','lost','open') ORDER BY id").all(u.id);
+      const rowsB = db.prepare("SELECT id, sel_key, line_id, option_id, point, status, stake, payout FROM bets WHERE user_id=? AND status IN ('won','lost','open') ORDER BY id").all(u.id);
       const rowsP = db.prepare("SELECT id, sel_key, status, stake, payout FROM parlays WHERE user_id=? AND status IN ('won','lost','open') ORDER BY id").all(u.id);
       const groups = groupMap('bet', rowsB).concat(groupMap('parlay', rowsP));
       const changed = JSON.stringify(mid) !== JSON.stringify(after) || JSON.stringify(before) !== JSON.stringify(after) || groups.length;
@@ -1436,7 +1494,7 @@ function open(file = 'data.db') {
       l.options = db.prepare('SELECT * FROM options WHERE line_id=?').all(l.id);
       const d = AutoSettle.decideLine(l, homeScore, awayScore, sportKey || l.sport_key);
       try {
-        if (d.action === 'settle') { api.settleLine(l.id, d.optionId); settled++; }
+        if (d.action === 'settle') { api.settleLine(l.id, d.optionId, { home: Number(homeScore), away: Number(awayScore) }); settled++; }
         else if (d.action === 'push') { api.pushLine(l.id); pushed++; }
         else skipped++;
       } catch (e) {

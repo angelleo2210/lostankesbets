@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s); const A = $('#app');
-let token = localStorage.token, me = null, tab = 'lineas', boleto = [], boletoStake = '5000', oddsSearch = null, oddsPicked = [];
+let token = localStorage.token, me = null, tab = 'lineas', adjOpenCounts = {}, boleto = [], boletoStake = '5000', oddsSearch = null, oddsPicked = [];
 let lineFilter = localStorage.ltbLineFilter || 'all';
 let adminSettleFilter = localStorage.ltbAdminSettleFilter || 'all';
 let settlePending = {};
@@ -106,7 +106,7 @@ async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInt
         ${ticketBanner(m)}
         <div class="hrb-body">
           <div class="hrb-row"><div class="hrb-left"><span class="hrb-tag">Simple</span><span class="hrb-name">${esc(vsTitle(b.title, b.home, b.away))}</span></div><span class="hrb-odds">${od(b.odds)}</span></div>
-          <div class="hrb-sel">${esc(b.label)}</div>
+          <div class="hrb-sel">${esc(b.label)}${b.adjusted ? ' <span class="alt-tag">línea ajustada</span>' : ''}</div>
           <div class="hrb-money"><div><span class="k">Apostado</span><b>${fmt(b.stake)}</b></div><div><span class="k">${m.payK}</span><b>${money(b)}</b></div></div>
           ${b.rankQualifies === false ? '<div class="hrb-dup small">No suma puntos al ranking (cuota menor a -150)</div>' : b.repeatNoPoints ? '<div class="hrb-dup small">Apuesta repetida: no suma puntos</div>' : ''}
           <div class="hrb-foot"><button type="button" class="hrb-id" data-copy="${b.id}">#${b.id}</button><button type="button" class="hrb-share" data-sharebtn="b-${b.id}">Compartir</button>${b.cancellable ? `<button type="button" class="alt hrb-cancel" data-cancel-bet="${b.id}">Cancelar apuesta</button>` : ''}</div>
@@ -118,7 +118,7 @@ async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInt
       const n = (p.legs || []).length;
       const picks = (p.legs || []).map(g => g.label).join(', ');
       const share = `LosTankesBets · ${m.banner} · Parlay ${n} · ${picks} · Apostado ${fmt(p.stake)} · ${m.payK} ${money(p)} · #${p.id}`;
-      const legs = (p.legs || []).map(g => `<div class="hrb-leg"><span${g.status === 'won' ? ' class="leg-ok"' : ''}>${gst[g.status] || '·'}</span><span>${esc(vsTitle(g.title, g.home, g.away))}: <b>${esc(g.label)}</b> ${od(g.odds)}</span></div>`).join('');
+      const legs = (p.legs || []).map(g => `<div class="hrb-leg"><span${g.status === 'won' ? ' class="leg-ok"' : ''}>${gst[g.status] || '·'}</span><span>${esc(vsTitle(g.title, g.home, g.away))}: <b>${esc(g.label)}</b> ${od(g.odds)}${g.adjusted ? ' <span class="alt-tag">línea ajustada</span>' : ''}</span></div>`).join('');
       return `<article class="hrb hrb-parlay bet-${m.cls}" data-betshare="p-${p.id}" data-share="${esc(share)}">
         ${ticketBanner(m)}
         <div class="hrb-body">
@@ -399,6 +399,19 @@ if (typeof document !== 'undefined') document.addEventListener('toggle', e => {
   analysisState.set(id, { ...cur, open: det.open });
   if (det.open) loadAnalysis(det);
 }, true);
+// Alternate lines: the server sends a ladder (l.alt) of precomputed steps; the server re-prices at bet time and rejects other odds.
+let altShift = {}; // lineId -> shift of the adjusted line currently shown (0/absent = API line)
+function altEff(l, o) {
+  const k = altShift[l.id] || 0; if (!k || !l.alt) return o;
+  const e = (l.alt.steps.find(s => s.shift === k) || {}).odds?.[o.id];
+  return e ? { ...o, point: e.point, odds: e.odds, _adj: true } : o;
+}
+function stepHead(l, name, extra, paused) {
+  const head = `<span class="market-head">${name}${extra}`;
+  if (!l || !l.alt || l.status !== 'open' || paused || l.alt.steps.length < 2) return head + '</span>';
+  const k = altShift[l.id] || 0, mn = l.alt.steps[0].shift, mx = l.alt.steps[l.alt.steps.length - 1].shift;
+  return `${head}<span class="alt-step"><button type="button" class="alt-b" data-step="${l.id}" data-d="-1" aria-label="${name}: bajar línea"${k <= mn ? ' disabled' : ''}>−</button><button type="button" class="alt-b" data-step="${l.id}" data-d="1" aria-label="${name}: subir línea"${k >= mx ? ' disabled' : ''}>+</button></span>${k ? '<span class="alt-tag" title="La línea original del casino es otra; la cuota se recalcula">línea ajustada</span>' : ''}</span>`;
+}
 function marketCards(ls) {
   return linesByEvent(ls).map(group => {
     const base = group.find(l => l.home) || group[0];
@@ -410,6 +423,7 @@ function marketCards(ls) {
     const paused = group.some(l => l.paused) || started;
     const cell = (l, o) => {
       if (!l || !o) return '<span class="market-unavailable" aria-label="No disponible" title="Sin cuota disponible">—</span>';
+      o = altEff(l, o);
       const on = boleto.some(b => b.id === o.id), key = l.market || 'h2h';
       const content = `${key !== 'h2h' ? `<span class="market-point">${esc(Markets.threshold(key, o))}</span>` : ''}<span class="odds-n">${od(o.odds)}</span>`;
       return l.status === 'open' && !paused ? `<button type="button" class="odds ${on ? 'on' : ''}" data-add="${o.id}" aria-pressed="${on}" aria-label="${esc(o.label)} ${od(o.odds)}">${content}</button>` : `<div class="odds off" aria-label="${started ? 'Partido empezado' : paused ? 'Pausada' : 'Cerrada'}">${content}</div>`;
@@ -419,7 +433,7 @@ function marketCards(ls) {
     const draw = winner?.options.find(o => ['Draw','Empate'].includes(o.outcome || o.label));
     const hiddenWarn = me?.is_admin ? ['spreads', 'totals'].filter(k => by[k] && !(k === 'totals' ? ['Over', 'Under'].every(n => by[k].options.some(o => o.outcome === n)) : teams.every(n => by[k].options.some(o => o.outcome === n)))).map(k => Markets.NAMES[k]) : [];
     return `<div class="card line" data-card="${group.map(l => l.id).join(',')}"><div class="line-hd"><h2>${esc(vsTitle(base.title, base.home, base.away))}</h2>${base.kind === 'real' ? '<div class="small">Real</div>' : ''}${me?.is_admin ? `<button type="button" class="alt edit-open" data-edit-open="${(winner || base).id}">✏️ Editar mercados</button>` : ''}${started ? '<div class="small started-lock" style="color:#dc2626;font-weight:600">🔒 Partido empezado · apuestas cerradas</div>' : paused ? '<div class="small" style="color:#b06d00;font-weight:600">⏸ Apuestas pausadas</div>' : ''}</div>
-      <div class="event-market-grid"><span class="market-head">Equipo</span><span class="market-head">Hándicap</span><span class="market-head">Total${base.unit ? '<br>' + esc(base.unit) : ''}</span><span class="market-head">Ganador</span>
+      <div class="event-market-grid"><span class="market-head">Equipo</span>${stepHead(by.spreads, 'Hándicap', '', paused)}${stepHead(by.totals, 'Total', base.unit ? '<br>' + esc(base.unit) : '', paused)}<span class="market-head">Ganador</span>
       ${teams.map(row).join('')}${draw ? `<span class="event-team">Empate</span><span></span><span></span>${cell(winner, draw)}` : ''}</div>
       <div class="event-date small">${base.starts ? esc(new Date(base.starts).toLocaleString('es-US')) + ' (hora de tu dispositivo)' + (started ? '' : ' · se cierra al empezar') : 'Fecha no indicada · sin cierre automático'}</div>
       ${me?.is_admin && isRealSoccerLine(base) ? `<details class="analysis-box" data-analysis="${base.id}"${analysisState.get(base.id)?.open ? ' open' : ''}><summary>📊 Análisis</summary><div class="analysis-body" data-analysis-body="${base.id}">${analysisState.get(base.id)?.html || '<div class="small">Abre para cargar el análisis (API-Football).</div>'}</div></details>` : ''}
@@ -471,6 +485,7 @@ function lineCard(l) {
   return `<div class="card line"><div class="line-hd"><h2>${esc(vsTitle(l.title, l.home, l.away))}</h2><div class="small">${l.kind === 'real' ? 'Real · ' : ''}${open ? 'Abierta' : started ? '🔒 Partido empezado' : 'Cerrada'}${l.starts ? ' · ' + new Date(l.starts).toLocaleString('es-US') : ''}</div></div><div class="line-grid">${rows}</div>${!l.market ? `<div class="small">Esta línea antigua solo tiene Ganador. Hándicap y Total necesitan sus umbrales y cuotas.</div>${me?.is_admin && open ? `<button type="button" class="alt" data-market-config="${l.id}">Agregar hándicap / total</button>` : ''}` : ''}</div>`;
 }
 function slipQuote(b) { const ev = {}; for (const x of b) if (x.event) ev[x.event] = x.lines || []; return Sgp.quote(b, ev); }
+function slipLabel(b) { return ['spreads', 'totals'].includes(b.market) && b.point != null ? `${b.label} ${Markets.threshold(b.market, b)}` : b.label; }
 function rankSlipNotice(american) {
   if (!me || me.points == null || me.points < 21) return '';
   const ok = Number(american) >= -150;
@@ -482,7 +497,7 @@ function boletoCard() {
   if (!boleto.length) return '<div class="card slip empty"><div class="small">Toca una cuota para marcarla en azul. Abajo verás la cuota y cuánto pagaría.</div></div>';
   const n = boleto.length, q = n > 1 ? slipQuote(boleto) : {}, d = q.dec || boleto.reduce((m, b) => m * dec(b.odds), 1);
   const kind = n === 1 ? 'Simple' : 'Parlay';
-  return `<div class="card slip"><h2>🎟️ Boleto · ${kind} (${n}/15)</h2><div class="slip-list">${boleto.map(b => `<div class="slip-row"><span class="small">${esc(vsTitle(b.title, b.home, b.away))}: <b>${esc(b.label)} ${od(b.odds)}</b></span><button type="button" class="alt slip-x" data-rm="${b.id}" aria-label="Quitar">✕</button></div>`).join('')}</div>
+  return `<div class="card slip"><h2>🎟️ Boleto · ${kind} (${n}/15)</h2><div class="slip-list">${boleto.map(b => `<div class="slip-row"><span class="small">${esc(vsTitle(b.title, b.home, b.away))}: <b>${esc(slipLabel(b))} ${od(b.odds)}</b>${b.adj ? ' <span class="alt-tag">línea ajustada</span>' : ''}</span><button type="button" class="alt slip-x" data-rm="${b.id}" aria-label="Quitar">✕</button></div>`).join('')}</div>
   <div class="slip-meta">${n === 1 ? 'Cuota' : 'Cuota combinada'} <b>${od(toAm(d))}</b></div>${rankSlipNotice(toAm(d))}${q.error ? `<div class="slip-warn" style="border:2px solid #d33;background:#fde8e8;color:#600;padding:8px;border-radius:8px;font-weight:600">⛔ ${esc(q.error)}</div>` : ''}
   <div class="small">Monto y botón Apostar en la barra de abajo.</div>${betBar(n, toAm(d), q.error)}</div>`;
 }
@@ -567,7 +582,16 @@ function bindBets(ls = []) {
   const visibleFixture = () => [...A.querySelectorAll('.line')].find(el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; });
   A.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const id = Number(b.dataset.add), i = boleto.findIndex(x => x.id === id);
     if (i >= 0) boleto.splice(i, 1); else { const l = ls.find(l => l.options.some(o => o.id === id)), o = l && l.options.find(o => o.id === id);
-      if (!l || !o) return; const next = boleto.filter(x => x.line !== l.id); if (next.length >= 15) return flash('Máximo 15 selecciones'); next.push({ id, option: id, line: l.id, event: l.event_id ? l.kind + ':' + l.event_id : null, market: l.market, home: l.home, away: l.away, outcome: o.outcome, point: o.point, title: l.title, label: o.label, odds: o.odds, lines: l.event_id ? ls.filter(x => x.event_id === l.event_id && x.kind === l.kind).map(x => ({ market: x.market, home: x.home, away: x.away, sport: x.sport, options: x.options.map(y => ({ label: y.label, odds: y.odds, point: y.point, outcome: y.outcome })) })) : [] }); const q = slipQuote(next); if (q.error) return flash(q.error); boleto = next; } refreshSlip(b); });
+      if (!l || !o) return; const e = typeof altEff === 'function' ? altEff(l, o) : o, next = boleto.filter(x => x.line !== l.id); if (next.length >= 15) return flash('Máximo 15 selecciones'); next.push({ id, option: id, line: l.id, event: l.event_id ? l.kind + ':' + l.event_id : null, market: l.market, home: l.home, away: l.away, outcome: o.outcome, point: e.point, adj: !!e._adj, title: l.title, label: o.label, odds: e.odds, lines: l.event_id ? ls.filter(x => x.event_id === l.event_id && x.kind === l.kind).map(x => ({ market: x.market, home: x.home, away: x.away, sport: x.sport, options: x.options.map(y => ({ label: y.label, odds: y.odds, point: y.point, outcome: y.outcome })) })) : [] }); const q = slipQuote(next); if (q.error) return flash(q.error); boleto = next; } refreshSlip(b); });
+  A.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+    const lid = Number(b.dataset.step), l = ls.find(x => x.id === lid); if (!l || !l.alt) return;
+    const nk = (altShift[lid] || 0) + Number(b.dataset.d), st = l.alt.steps.find(x => x.shift === nk); if (!st) return;
+    const next = boleto.map(x => { if (x.line !== lid) return x; const o = l.options.find(y => y.id === x.id), e = nk ? st.odds[x.id] : o; return o && e ? { ...x, point: e.point, odds: e.odds, adj: nk !== 0 } : x; });
+    if (next.length > 1) { const q = slipQuote(next); if (q.error) return flash(q.error); }
+    if (nk) altShift[lid] = nk; else delete altShift[lid]; boleto = next;
+    const card = b.closest('.line'), ids = (card?.dataset.card || '').split(',').map(Number), tmp = document.createElement('div');
+    if (!card) return; tmp.innerHTML = marketCards(ls.filter(x => ids.includes(x.id))); const fresh = tmp.firstElementChild; card.replaceWith(fresh); refreshSlip(fresh);
+  });
   A.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const anchor = visibleFixture(); boleto = boleto.filter(x => x.id !== Number(b.dataset.rm)); refreshSlip(anchor); });
   if ($('#pclr')) $('#pclr').onclick = () => { const anchor = visibleFixture(); boleto = []; refreshSlip(anchor); };
   if ($('#ps')) $('#ps').oninput = () => { const el = $('#ps'), raw = String(el.value ?? '');
@@ -585,14 +609,15 @@ function bindBets(ls = []) {
       if (!boleto.length) return flash('Selecciona al menos una cuota');
       if (!(stake > 0)) return flash('Escribe un monto');
       go.disabled = true;
-      if (boleto.length === 1) await api('/bet', { optionId: boleto[0].id, stake });
-      else await api('/parlay', { optionIds: boleto.map(b => b.id), stake });
-      boleto = []; boletoStake = BET_DEFAULT; tab = 'mias'; render();
+      const adjB = boleto.filter(b => b.adj);
+      if (boleto.length === 1) await api('/bet', { optionId: boleto[0].id, stake, ...(adjB.length ? { point: boleto[0].point, odds: boleto[0].odds } : {}) });
+      else await api('/parlay', { optionIds: boleto.map(b => b.id), stake, ...(adjB.length ? { points: Object.fromEntries(adjB.map(b => [b.id, b.point])), odds: Object.fromEntries(adjB.map(b => [b.id, b.odds])) } : {}) });
+      altShift = {}; boleto = []; boletoStake = BET_DEFAULT; tab = 'mias'; render();
     } catch (e) { go.disabled = false; flash(e.message); }
   };
 }
 async function adminView(B) {
-  const ls = await api('/lines');
+  const ls = await api('/lines'); adjOpenCounts = await api('/admin/adjusted-open').catch(() => ({}));
   const inv = await api('/admin/invites').catch(() => []); const us = await api('/admin/users').catch(() => []); const tps = await api('/admin/topups').catch(() => []); const bankCard = await adminBankCard().catch(() => '');
   const oddsKey = await api('/admin/odds-key').catch(() => ({ configured: false }));
   const oddsSettle = await api('/admin/odds-settle').catch(() => ({ enabled: true }));
@@ -711,6 +736,7 @@ function settleMarketRow(l) {
   return `<div class="settle-mkt${p ? ' settle-pending' : ''}" data-settle-line="${l.id}">
     <div><b>${esc(name)}</b> <span class="small">(${l.status === 'open' ? 'abierta' : 'cerrada'})</span>${p ? `<span class="small settle-mark">Marcado: ${esc(settlePendingLabel(p))}</span>` : ''}</div>
     ${l.status === 'open' ? `<button type="button" class="alt" data-close="${l.id}">Cerrar apuestas</button>` : ''}
+    ${adjOpenCounts[l.id] ? `<div class="small settle-score" style="color:#fbbf24">⚠ ${adjOpenCounts[l.id]} apuesta(s) con línea ajustada: escribe el marcador final para liquidar. ${l.market === 'totals' && /c[oó]rner/i.test(l.unit || '') ? '(Córners de cada equipo)' : ''}<br>Local <input type="number" min="0" step="1" id="sh${l.id}" value="${p && p.score ? esc(p.score.home) : ''}" style="width:70px"> – Visitante <input type="number" min="0" step="1" id="sa${l.id}" value="${p && p.score ? esc(p.score.away) : ''}" style="width:70px"></div>` : ''}
     <select id="w${l.id}">${(l.options || []).map(o => `<option value="${o.id}"${sel === o.id ? ' selected' : ''}>${esc(o.label)} ${od(o.odds)}</option>`).join('')}</select>
     <div class="row"><button type="button" data-settle="${l.id}">Ganó esta</button>${canPush ? `<button type="button" class="alt" data-push="${l.id}">Push: empate exacto / devolver</button>` : ''}<button type="button" class="red" data-cancel="${l.id}">Cancelar y devolver</button>${p ? `<button type="button" class="alt" data-settle-undo="${l.id}">Quitar marca</button>` : ''}${l.market === 'props' ? `<button type="button" class="alt" data-remove-prop="${l.id}">Quitar prop (sin apuestas)</button>` : ''}</div>
   </div>`;
@@ -751,7 +777,13 @@ function markSettlePending(id, action, line) {
   if (action === 'settle') {
     const opt = (line.options || []).find(o => o.id === Number(sel && sel.value));
     if (!opt) return flash('Elige el ganador');
-    settlePending[id] = { action, optionId: opt.id, label: `${opt.label} ${od(opt.odds)}` };
+    let score;
+    if (adjOpenCounts[id]) {
+      const h = $('#sh' + id), a = $('#sa' + id), hv = h && h.value.trim(), av = a && a.value.trim();
+      if (hv === '' || av === '' || !(Number(hv) >= 0) || !(Number(av) >= 0)) return flash('Esta línea tiene apuestas con línea ajustada: escribe el marcador final (local y visitante)');
+      score = { home: Number(hv), away: Number(av) };
+    }
+    settlePending[id] = { action, optionId: opt.id, label: `${opt.label} ${od(opt.odds)}${score ? ` (${score.home}-${score.away})` : ''}`, ...(score ? { score } : {}) };
   } else settlePending[id] = { action };
   settleApplySummary = '';
 }
@@ -797,7 +829,7 @@ function bindSettleSection(ls) {
   });
   const apply = $('#settleApply');
   if (apply) apply.onclick = async () => {
-    const actions = Object.entries(settlePending).map(([id, p]) => ({ id: Number(id), action: p.action, optionId: p.optionId }));
+    const actions = Object.entries(settlePending).map(([id, p]) => ({ id: Number(id), action: p.action, optionId: p.optionId, ...(p.score ? { score: p.score } : {}) }));
     if (!actions.length) return;
     const n = actions.length;
     if (!confirm(`¿Aplicar ${n} cambio${n === 1 ? '' : 's'}? Esto paga o devuelve las apuestas de las líneas marcadas.`)) return;

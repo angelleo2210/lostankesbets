@@ -104,3 +104,182 @@ Pestaña **Base de datos**, visible solo para el administrador. Eliges un equipo
 - **Estimación** (tiros y a puerta por separado): tiros esperados de A = promedio(tiros a favor de A en su condición; tiros que concede B en la condición contraria). Igual para B. Total = suma. Se muestran los % históricos de cada equipo en su condición y los partidos entre ellos.
 - Mismo aviso + botón **Importar** si un equipo no se ha importado.
 - Ruta nueva: `POST /api/admin/lineups/shots` (solo administrador: 401 sin sesión, 403 si no es admin). Reutiliza la lectura de partidos de la vista de córners (`teamCornerMatches`), que ahora también trae los tiros a puerta de ambos equipos.
+
+
+## Líneas ajustadas (alternate lines)
+
+Users can move an Over/Under total or a handicap/spread with the **−** / **+** buttons in the market header
+(steps of 1.0, odds update live, "línea ajustada" is shown when the line differs from the original).
+The Odds API free plan gives ONE line per market, so the other lines are computed by the server (`alt-lines.js`):
+
+1. De-vig the API pair (normalise the two implied probabilities).
+2. Fit a model to the API line: **Poisson** (soccer / hockey / corners totals), **Normal** (basketball totals SD 18,
+   basketball spreads SD 13), **Skellam** (soccer and hockey spreads: the Total line gives both teams' expected goals together,
+   the spread line gives the split; hockey adds a 50/50 tie-break goal, so the puck line ±0.5 equals the moneyline;
+   a hockey spread without a Total line falls back to Normal SD 2.2). All SDs and ranges are constants in `CONFIG` (alt-lines.js).
+3. Price the allowed lines, re-apply the ORIGINAL margin (odds-ratio method, so both sides stay below 100% implied and
+   heavy favourites are never blocked; corners get +2.5% extra), round (<200 → 5, <1000 → 10, <10000 → 50, else 500).
+   The API line itself always keeps the exact API odds. No minimum-odds cap: Over 0.5 can be −2000 or lower
+   (technical clamp ±99900; `profit()` floors, so a payout is never below the stake).
+
+**Ranges** (from the API line, steps of 1, half-points only): soccer/hockey totals ±2 (never below 0.5), corners ±4,
+basketball totals ±15, basketball spreads ±10, soccer/hockey spreads ±2.
+
+**Server is the authority.** The client sends the chosen `point` (and the odds it displayed). `core.placeBet` / `placeParlay`
+re-price the line, refuse anything out of range or not .5-aligned, and refuse the bet ("La cuota cambió…") if the displayed
+odds differ. The point is stored in `bets.point` / `parlay_legs.point` (NULL = the API line, i.e. every existing bet).
+The 21-point ranking rule (−150 or better) uses the adjusted odds; repeat-selection keys include the chosen point.
+
+**Settlement.** A line with open adjusted bets needs the final score {home, away}: auto-settle passes it automatically; the admin
+settle screen shows score inputs for those lines. The score must agree with the winner option, and every adjusted bet/leg is
+graded against its own point (`AltLines.grade`; a parlay leg that pushes is voided). Existing bets (point NULL) settle exactly as before.
+
+**Not adjustable (by design):** whole-number and quarter/Asian base lines (push / half-win logic), spreads of other sports,
+soccer spreads when the match has no Total line, baseball and other sports. `GET /api/lines` returns `alt` only for adjustable lines.
+
+Tables below are produced by `node tools/alt-lines-tables.js`. Tests: `node test_alt_lines.js`.
+
+### Soccer total 3.5, API Over +120 / Under -140
+ (poisson, lambda=3.383, overround 103.8%)
+
+| Line | Over | Under |
+|---|---|---|
+| 1.5 | -660 | +490 |
+| 2.5 | -210 | +175 |
+| 3.5 (API) | +120 | -140 |
+| 4.5 | +270 | -330 |
+| 5.5 | +580 | -810 |
+
+### Soccer total 2.5, API Over -110 / Under -110
+ (poisson, lambda=2.674, overround 104.8%)
+
+| Line | Over | Under |
+|---|---|---|
+| 0.5 | -1950 | +940 |
+| 1.5 | -330 | +260 |
+| 2.5 (API) | -110 | -110 |
+| 3.5 | +230 | -290 |
+| 4.5 | +530 | -800 |
+
+### Soccer total 3.5, zero margin +-152 (brief sanity case: lambda 3.2)
+ (poisson, lambda=3.197, overround 100.0%)
+
+| Line | Over | Under |
+|---|---|---|
+| 1.5 | -480 | +480 |
+| 2.5 | -165 | +165 |
+| 3.5 (API) | +152 | -152 |
+| 4.5 | +360 | -360 |
+| 5.5 | +850 | -850 |
+
+### Corners 9.5, API Over -115 / Under -105 (+2.5% margin)
+ (poisson, lambda=9.753, overround 107.2%)
+
+| Line | Over | Under |
+|---|---|---|
+| 5.5 | -1950 | +730 |
+| 6.5 | -780 | +440 |
+| 7.5 | -380 | +260 |
+| 8.5 | -210 | +150 |
+| 9.5 (API) | -115 | -105 |
+| 10.5 | +135 | -185 |
+| 11.5 | +220 | -320 |
+| 12.5 | +350 | -560 |
+| 13.5 | +530 | -1050 |
+
+### NBA total 224.5, API -110 / -110
+ (normal, mu=224.500, sd=18.000, overround 104.8%)
+
+| Line | Over | Under |
+|---|---|---|
+| 209.5 | -460 | +340 |
+| 210.5 | -410 | +310 |
+| 211.5 | -370 | +290 |
+| 212.5 | -340 | +260 |
+| 213.5 | -300 | +240 |
+| 214.5 | -280 | +220 |
+| 215.5 | -250 | +200 |
+| 216.5 | -230 | +185 |
+| 217.5 | -210 | +170 |
+| 218.5 | -190 | +155 |
+| 219.5 | -170 | +140 |
+| 220.5 | -155 | +130 |
+| 221.5 | -145 | +120 |
+| 222.5 | -130 | +110 |
+| 223.5 | -120 | -100 |
+| 224.5 (API) | -110 | -110 |
+| 225.5 | -100 | -120 |
+| 226.5 | +110 | -130 |
+| 227.5 | +120 | -145 |
+| 228.5 | +130 | -155 |
+| 229.5 | +140 | -170 |
+| 230.5 | +155 | -190 |
+| 231.5 | +170 | -210 |
+| 232.5 | +185 | -230 |
+| 233.5 | +200 | -250 |
+| 234.5 | +220 | -280 |
+| 235.5 | +240 | -300 |
+| 236.5 | +260 | -340 |
+| 237.5 | +290 | -370 |
+| 238.5 | +310 | -410 |
+| 239.5 | +340 | -460 |
+
+### NBA spread Celtics -6.5, API -110 / -110
+(normal, mu=6.500, sd=13.000, overround 104.8%)
+
+| Celtics | odds | Knicks | odds |
+|---|---|---|---|
+| -16.5 | +310 | +16.5 | -410 |
+| -15.5 | +270 | +15.5 | -350 |
+| -14.5 | +240 | +14.5 | -310 |
+| -13.5 | +210 | +13.5 | -270 |
+| -12.5 | +190 | +12.5 | -230 |
+| -11.5 | +165 | +11.5 | -210 |
+| -10.5 | +150 | +10.5 | -180 |
+| -9.5 | +130 | +9.5 | -160 |
+| -8.5 | +115 | +8.5 | -140 |
+| -7.5 | +105 | +7.5 | -125 |
+| -6.5 (API) | -110 | +6.5 | -110 |
+| -5.5 | -125 | +5.5 | +105 |
+| -4.5 | -140 | +4.5 | +115 |
+| -3.5 | -160 | +3.5 | +130 |
+| -2.5 | -180 | +2.5 | +150 |
+| -1.5 | -210 | +1.5 | +165 |
+| -0.5 | -230 | +0.5 | +190 |
+| +0.5 | -270 | -0.5 | +210 |
+| +1.5 | -310 | -1.5 | +240 |
+| +2.5 | -350 | -2.5 | +270 |
+| +3.5 | -410 | -3.5 | +310 |
+
+### NHL total 6.5, API Over -115 / Under -105
+ (poisson, lambda=6.740, overround 104.7%)
+
+| Line | Over | Under |
+|---|---|---|
+| 4.5 | -470 | +350 |
+| 5.5 | -220 | +180 |
+| 6.5 (API) | -115 | -105 |
+| 7.5 | +160 | -195 |
+| 8.5 | +280 | -370 |
+
+### NHL puck line Bruins -1.5 (+150) / Rangers +1.5 (-180), with the 6.5 total
+(skellam, lambdaHome=3.755, lambdaAway=2.985, totalLambda=6.740, tieBreak=true, overround 104.3%)
+
+| Bruins | odds | Rangers | odds |
+|---|---|---|---|
+| -3.5 | +510 | +3.5 | -720 |
+| -2.5 | +270 | +2.5 | -340 |
+| -1.5 (API) | +150 | +1.5 | -180 |
+| -0.5 | -175 | +0.5 | +145 |
+| +0.5 | -175 | -0.5 | +145 |
+
+### Soccer handicap Madrid -0.5 (-130) / Getafe +0.5 (+110), total 2.5 (-120/+100)
+(skellam, lambdaHome=1.742, lambdaAway=1.021, totalLambda=2.763, tieBreak=false, overround 104.1%)
+
+| Madrid | odds | Getafe | odds |
+|---|---|---|---|
+| -2.5 | +540 | +2.5 | -770 |
+| -1.5 | +210 | +1.5 | -260 |
+| -0.5 (API) | -130 | +0.5 | +110 |
+| +0.5 | -400 | -0.5 | +310 |
+| +1.5 | -1550 | -1.5 | +870 |
