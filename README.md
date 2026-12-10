@@ -292,3 +292,13 @@ The Base de datos team picker has the ESPN slug `uefa.europa`. Nothing is fetche
 searches (about 6 per soccer league) or opens "Reales" with Europa League selected (Hard Rock FL, 3 markets, cached 5 min).
 Auto-settle asks the scores endpoint (about 2 credits) only for sports that have imported matches waiting to settle.
 `titleSportKey` also recognises the "UEFA Europa League:" title prefix. The Conference League (`soccer_uefa_europa_conference_league`, ESPN `uefa.europa.conf`) is not added.
+
+## Imported soccer/hockey lines are always .5 (`line-normal.js`)
+
+Applied when odds are parsed (admin "Buscar partidos nuevos" and the Reales/Hard Rock FL import), only for `soccer_*` and `icehockey_*`:
+1. If any bookmaker offers a .5 line, use it; among several .5 lines take the one closest to even odds (tie: preferred bookmaker order).
+2. Else if a whole line (0, 3, 4 ...) exists, derive the neighbouring .5 line with the alt-lines model (Poisson totals / Skellam spreads,
+   fitted to the whole-line odds which are conditional on no push), keeping that line's margin; of L-0.5 and L+0.5 the more even one is used.
+   A whole spread needs the totals line; without it the spread is dropped.
+3. Quarter lines only (x.25 / x.75) or nothing usable: the market is dropped and the admin adds it by hand.
+Basketball and other sports are unchanged. Existing imported matches are not modified.

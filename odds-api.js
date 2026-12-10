@@ -1,5 +1,6 @@
 // The Odds API v4 documented featured markets: h2h,spreads,totals.
 const M = require('./public/markets');
+const LN = require('./line-normal');
 const BASE = 'https://api.the-odds-api.com/v4';
 const BOOKMAKER = 'hardrockbet_fl';
 const SOURCE = 'Hard Rock Bet (Florida) vía The Odds API';
@@ -8,16 +9,23 @@ const NO_COVERAGE = 'Hard Rock Bet (Florida) no tiene mercados disponibles para 
 function parseEvents(data) {
   return (Array.isArray(data) ? data : []).map(e => {
     const markets = [];
-    for (const key of Object.keys(M.NAMES)) {
+    for (const key of totalsFirstOrder()) {
       // Florida only: never substitute another state or bookmaker for a missing market.
       for (const bm of e.bookmakers || []) {
         if (bm.key !== BOOKMAKER) continue;
         const m = (bm.markets || []).find(m => m.key === key); if (!m) continue;
-        const options = (m.outcomes || []).map(o => ({ label: o.name, odds: o.price, ...(key !== 'h2h' ? { point: o.point } : {}) }));
-        try { M.validate(key, options, e.home_team, e.away_team); } catch { continue; }
+        let options;
+        if ((key === 'totals' || key === 'spreads') && LN.applies(e.sport_key)) {
+          // soccer/hockey: pick a .5 line (or derive one from a whole line); a book listing several points is split by point
+          options = hardRockHalfLine(e, bm, key, markets); if (!options) continue;
+        } else {
+          options = (m.outcomes || []).map(o => ({ label: o.name, odds: o.price, ...(key !== 'h2h' ? { point: o.point } : {}) }));
+          try { M.validate(key, options, e.home_team, e.away_team); } catch { continue; }
+        }
         markets.push({ key, options, bookmaker: 'Hard Rock Bet (Florida)', updated: m.last_update }); break;
       }
     }
+    markets.sort((a, b) => Object.keys(M.NAMES).indexOf(a.key) - Object.keys(M.NAMES).indexOf(b.key));
     return { id: e.id, sport: e.sport_title, sport_key: e.sport_key, unit: /^(soccer|icehockey)_/.test(e.sport_key || '') ? 'goles' : /^(basketball|americanfootball|rugby|aussierules)_/.test(e.sport_key || '') ? 'puntos' : '', home: e.home_team, away: e.away_team, starts: e.commence_time,
       title: `${e.home_team} vs ${e.away_team}`, markets, bookmaker: markets.map(m => m.bookmaker).join(' / '), options: markets.find(m => m.key === 'h2h')?.options || [] };
   }).filter(e => e.id && e.markets.length);
@@ -230,17 +238,60 @@ function orderedBooks(event) {
 }
 // Fill each featured market from the first preferred book that has a valid line.
 // A book with only h2h no longer hides spreads/totals offered by another book.
+// totals before spreads: a whole-number soccer/hockey spread is derived with the totals line
+function totalsFirstOrder() { const ks = Object.keys(M.NAMES); const order = ks.filter(k => k !== 'spreads'); if (ks.includes('spreads')) order.splice(order.indexOf('totals') + 1, 0, 'spreads'); return order; }
 function pickMarkets(event) {
   const markets = [];
   const books = orderedBooks(event);
-  for (const key of Object.keys(M.NAMES)) {
+  for (const key of totalsFirstOrder()) {
     if (key === 'props') continue;
+    if ((key === 'totals' || key === 'spreads') && LN.applies(event.sport_key)) { const m = halfLineMarket(event, key, books, markets); if (m) markets.push(m); continue; }
     for (const bm of books) {
       const m = marketFromBook(bm, key, event);
       if (m) { markets.push(m); break; }
     }
   }
-  return markets;
+  const orig = Object.keys(M.NAMES); return markets.sort((a, b) => orig.indexOf(a.key) - orig.indexOf(b.key)); // keep the stored market order as before
+}
+// Every valid two-way line (all points) of one bookmaker for totals / spreads.
+function bookPairs(bm, key, event) {
+  const m = (bm.markets || []).find(x => x.key === key); if (!m) return [];
+  const out = [], home = event.home_team, away = event.away_team;
+  const rows = (m.outcomes || []).map(o => outcomeOf(o, key)).filter(Boolean);
+  if (key === 'totals') {
+    const byPoint = new Map();
+    for (const o of rows) { if (o.label !== 'Over' && o.label !== 'Under') continue; const k = String(o.point); if (!byPoint.has(k)) byPoint.set(k, {}); if (!byPoint.get(k)[o.label]) byPoint.get(k)[o.label] = o; }
+    for (const slot of byPoint.values()) {
+      if (!slot.Over || !slot.Under || !twoWayJuiceOk(slot.Over.odds, slot.Under.odds)) continue;
+      try { M.validate('totals', [slot.Over, slot.Under], home, away); } catch { continue; }
+      out.push({ a: slot.Over, b: slot.Under });
+    }
+  } else {
+    for (const h of rows.filter(o => o.label === home)) {
+      const a = rows.find(x => x.label === away && x.point === -h.point);
+      if (!a || !twoWayJuiceOk(h.odds, a.odds)) continue;
+      try { M.validate('spreads', [h, a], home, away); } catch { continue; }
+      out.push({ a: h, b: a });
+    }
+  }
+  return out;
+}
+function halfLineMarket(event, key, books, chosen) {
+  const pairs = [];
+  books.forEach((bm, i) => { for (const p of bookPairs(bm, key, event)) pairs.push({ ...p, bookRank: i, book: bm }); });
+  const totalsHalf = key === 'spreads' ? chosen.find(m => m.key === 'totals') : null;
+  const r = LN.choose(key, pairs, event.sport_key, { home: event.home_team, away: event.away_team, totalsHalf: totalsHalf && { market: 'totals', sport_key: event.sport_key, options: totalsHalf.options } });
+  if (!r || !r.pair) return null;
+  const bm = r.pair.book || {};
+  const pk = packaged(key, [r.pair.a, r.pair.b], bm, r.pair.updated);
+  return r.how === 'derived' ? { ...pk, derived_from: r.derivedFrom } : pk;
+}
+// Hard Rock path: same policy, one bookmaker only.
+function hardRockHalfLine(e, bm, key, chosen) {
+  const pairs = bookPairs(bm, key, e).map(p => ({ ...p, bookRank: 0, book: bm }));
+  const totalsHalf = key === 'spreads' ? chosen.find(m => m.key === 'totals') : null;
+  const r = LN.choose(key, pairs, e.sport_key, { home: e.home_team, away: e.away_team, totalsHalf: totalsHalf && { market: 'totals', sport_key: e.sport_key, options: totalsHalf.options } });
+  return r && r.pair ? [r.pair.a, r.pair.b] : null;
 }
 function bookmakerLabel(markets) {
   const names = [];

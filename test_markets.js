@@ -13,7 +13,7 @@ const event = id => ({id,title:'Local vs Visita',home:'Local',away:'Visita',unit
 const florida = {key:'hardrockbet_fl',title:'Hard Rock Bet (FL)',markets:Object.keys(options).map(key=>({key,outcomes:options[key].map(o=>({name:o.label,price:o.odds,...(key==='h2h'?{}:{point:o.point})}))}))};
 const fixture = {id:'real-1',sport_key:'soccer_epl',sport_title:'EPL',home_team:'Local',away_team:'Visita',bookmakers:[{...structuredClone(florida),key:'fanduel',title:'Wrong book'},florida]};
 t('provider: strictly Florida, preserving points and own American odds',()=>{
- const [e]=parseEvents([fixture]);assert.equal(e.markets.length,3);assert.equal(e.unit,'goles');assert.equal(e.markets[1].options[0].point,-1);assert.equal(e.markets[1].options[0].odds,125);assert.equal(e.markets[2].bookmaker,'Hard Rock Bet (Florida)');
+ const [e]=parseEvents([fixture]);assert.equal(e.markets.length,3);assert.equal(e.unit,'goles');assert.equal(e.markets[1].options[0].point,-0.5);assert.equal(e.markets[1].options[0].odds,-140); // soccer whole-number handicap -1 is derived to -0.5 (see test_half_lines.js)assert.equal(e.markets[2].bookmaker,'Hard Rock Bet (Florida)');
  for(const key of ['hardrockbet','hardrockbet_az','hardrockbet_oh','fanduel',undefined]) assert.deepEqual(parseEvents([{...fixture,bookmakers:[{...florida,key}]}]),[]);
  const missing=structuredClone(fixture);missing.bookmakers[1].markets=[florida.markets[0]];
  assert.deepEqual(parseEvents([missing])[0].markets.map(m=>m.key),['h2h']);assert.deepEqual(parseEvents([{...fixture,bookmakers:[]}]),[]);
