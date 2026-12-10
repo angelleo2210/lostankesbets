@@ -10,13 +10,16 @@
 //      Of the two neighbours (L-0.5, L+0.5) the one whose model odds are closer to even is used.
 //   3. Only quarter lines (x.25 / x.75) or nothing usable: the market is dropped (admin can add it by hand).
 //      Quarter lines are half-win/half-loss; turning them into a .5 line would need a second assumption, so we don't.
-// Basketball and other sports are untouched: whole-number lines are normal there and can push.
+// Basketball (NBA, NCAA ...): same policy, but the model is Normal (totals SD 18, spreads SD 13, from alt-lines CONFIG).
+// A Normal is continuous, so a whole line's push probability is ~0 in the model: the quoted odds are used as P(over) directly.
+// Basketball spreads do NOT need the totals line. Other sports are untouched.
 
 const Alt = require('./alt-lines');
 
 const isHalf = p => Number.isFinite(p) && Math.abs(Math.abs(p) % 1 - 0.5) < 1e-9;
 const isWhole = p => Number.isFinite(p) && Math.abs(p - Math.round(p)) < 1e-9;
-const applies = sportKey => /^(soccer|icehockey)_/.test(String(sportKey || ''));
+const applies = sportKey => /^(soccer|icehockey|basketball)_/.test(String(sportKey || ''));
+const isBasket = sportKey => /^basketball_/.test(String(sportKey || ''));
 const nm = o => String((o && (o.outcome || o.label)) || '').trim();
 const decOf = o => (o > 0 ? 1 + o / 100 : 1 + 100 / -o);
 const evenness = (a, b) => { const d = x => 1 / decOf(x); return Math.abs(d(a) - d(b)); }; // 0 = perfectly even
@@ -49,6 +52,15 @@ function deriveTotals(pair, sportKey, home, away) {
   const L = Number(pair.a.point);
   if (!isWhole(L) || L < 1) return null;
   const dv = Alt.devig(pair.a.odds, pair.b.odds), f = Math.max(1, dv.overround);
+  if (isBasket(sportKey)) {
+    const sd = Alt.CONFIG.SD_BASKETBALL_TOTAL, mu = L - sd * Alt.normInv(1 - dv.pA);
+    const c = [L - 0.5, L + 0.5].filter(x => x >= 0.5).map(x => {
+      const pOver = 1 - Alt.normCdf((x - mu) / sd), [oa, ob] = pricePair(pOver, f);
+      return { point: x, a: { ...pair.a, point: x, odds: oa }, b: { ...pair.b, point: x, odds: ob }, even: evenness(oa, ob) };
+    });
+    c.sort((x, y) => x.even - y.even);
+    return c[0] ? { ...c[0], derivedFrom: L, model: { mu, sd } } : null;
+  }
   const lambda = solveLambdaWholeTotal(dv.pA, L);
   const cands = [L - 0.5, L + 0.5].filter(x => x >= 0.5).map(x => {
     const pOver = Alt.poissonOver(x, lambda), [oa, ob] = pricePair(pOver, f);
@@ -70,6 +82,7 @@ function condCoverWhole(pmf, h) {
 }
 function deriveSpreads(pair, sportKey, home, away, totalsHalf) {
   const h = Number(pair.a.point);
+  if (isBasket(sportKey)) return deriveSpreadsNormal(pair, h);
   if (!isWhole(h) || !totalsHalf) return null; // soccer/hockey spreads need the (half-line) totals to split expected goals
   const tp = Alt.totalsPair(totalsHalf); if (!tp) return null;
   const T = Alt.solvePoissonLambda(tp.pOver, tp.L), tb = /^icehockey_/.test(String(sportKey || ''));
@@ -86,6 +99,19 @@ function deriveSpreads(pair, sportKey, home, away, totalsHalf) {
   });
   cands.sort((x, y) => x.even - y.even);
   return { ...cands[0], derivedFrom: h, model: { totalLambda: T } };
+}
+
+// Basketball spread: margin m = home - away ~ Normal(mu, SD 13). Home covers handicap x when m + x > 0.
+function deriveSpreadsNormal(pair, h) {
+  if (!isWhole(h)) return null;
+  const sd = Alt.CONFIG.SD_BASKETBALL_SPREAD, dv = Alt.devig(pair.a.odds, pair.b.odds), f = Math.max(1, dv.overround);
+  const mu = -h - sd * Alt.normInv(1 - dv.pA); // P(m > -h) = de-vigged home cover prob
+  const cands = [h - 0.5, h + 0.5].map(x => {
+    const pHome = 1 - Alt.normCdf((-x - mu) / sd), [oa, ob] = pricePair(pHome, f);
+    return { point: x, a: { ...pair.a, point: x, odds: oa }, b: { ...pair.b, point: -x, odds: ob }, even: evenness(oa, ob) };
+  });
+  cands.sort((x, y) => x.even - y.even);
+  return { ...cands[0], derivedFrom: h, model: { mu, sd } };
 }
 
 // ---------- public ----------

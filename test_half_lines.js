@@ -47,11 +47,11 @@ t('derived totals reproduce the whole-line conditional probability (consistency 
   const L = 3, dv = Alt.devig(-130, 110), lambda = LN.solveLambdaWholeTotal(dv.pA, L);
   assert.ok(Math.abs(LN.condOverWhole(L, lambda) - dv.pA) < 1e-6);
 });
-t('quarter-only lines: market dropped (no half-win modelling); basketball untouched', () => {
+t('quarter-only lines: market dropped (no half-win modelling); basketball whole lines are converted too', () => {
   const q = region(ev('soccer_epl', 'H', 'A', [bk('draftkings', { h2h: h2h('H', 'A'), totals: tot(2.75, -110, -110), spreads: spr('H', 'A', -0.25, -110, -110) })]));
   assert.ok(!get(q.markets, 'totals')); assert.ok(!get(q.markets, 'spreads')); assert.ok(get(q.markets, 'h2h'));
   const b = region(ev('basketball_nba', 'H', 'A', [bk('draftkings', { totals: tot(224, -110, -110), spreads: spr('H', 'A', -6, -110, -110) })]));
-  assert.equal(get(b.markets, 'totals').options[0].point, 224); assert.equal(get(b.markets, 'spreads').options[0].point, -6);
+  assert.equal(Math.abs(get(b.markets, 'totals').options[0].point % 1), 0.5); assert.equal(Math.abs(get(b.markets, 'spreads').options[0].point % 1), 0.5);
 });
 t('hockey: whole total derived; spread 0 derived only if a totals line exists', () => {
   const r = region(ev('icehockey_nhl', 'H', 'A', [bk('draftkings', { totals: tot(6, -110, -110), spreads: spr('H', 'A', 0, -120, 100) })]));
@@ -70,6 +70,24 @@ t('Reales (Hard Rock FL) path: same policy, several points from one bookmaker ar
   assert.equal(tt.options[0].point, 2.5); assert.equal(tt.options[0].odds, -125);
   assert.equal(Math.abs(sp.options[0].point) % 1, 0.5);
   const b = hr(ev('basketball_nba', 'H', 'A', [bk('hardrockbet_fl', { totals: tot(220, -110, -110) })]));
-  assert.equal(get(b.markets, 'totals').options[0].point, 220);
+  assert.equal(Math.abs(get(b.markets, 'totals').options[0].point % 1), 0.5);
+});
+t('basketball: NBA total 224 and spread -6 at -110/-110 -> neighbouring .5 lines (Normal SD 18 / 13), no totals needed for spreads', () => {
+  const r = region(ev('basketball_nba', 'Celtics', 'Knicks', [bk('draftkings', { totals: tot(224, -110, -110), spreads: spr('Celtics', 'Knicks', -6, -110, -110) })]));
+  const tt = get(r.markets, 'totals'), sp = get(r.markets, 'spreads');
+  assert.equal(tt.options[0].point, 223.5); assert.deepEqual(tt.options.map(o => o.odds), [-115, -105]); assert.equal(tt.derived_from, 224);
+  assert.deepEqual(sp.options.map(o => [o.label, o.point, o.odds]), [['Celtics', -6.5, -105], ['Knicks', 6.5, -115]]);
+  const only = region(ev('basketball_nba', 'Celtics', 'Knicks', [bk('draftkings', { spreads: spr('Celtics', 'Knicks', -6, -110, -110) })]));
+  assert.equal(get(only.markets, 'spreads').options[0].point, -6.5);
+  const ncaa = region(ev('basketball_ncaab', 'H', 'A', [bk('draftkings', { totals: tot(140, -110, -110) })]));
+  assert.equal(get(ncaa.markets, 'totals').options[0].point, 139.5);
+});
+t('basketball: an existing .5 line from another bookmaker is preferred over a whole line and kept as priced', () => {
+  const r = region(ev('basketball_nba', 'H', 'A', [bk('draftkings', { totals: tot(224, -110, -110) }), bk('fanduel', { totals: tot(224.5, -108, -112) })]));
+  const tt = get(r.markets, 'totals'); assert.equal(tt.options[0].point, 224.5); assert.equal(tt.options[0].odds, -108); assert.equal(tt.derived_from, undefined);
+});
+t('baseball and other sports are untouched', () => {
+  const r = region(ev('baseball_mlb', 'H', 'A', [bk('draftkings', { totals: tot(8, -110, -110) })]));
+  assert.equal(get(r.markets, 'totals').options[0].point, 8);
 });
 console.log(n, 'tests ok');

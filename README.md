@@ -302,3 +302,5 @@ Applied when odds are parsed (admin "Buscar partidos nuevos" and the Reales/Hard
    A whole spread needs the totals line; without it the spread is dropped.
 3. Quarter lines only (x.25 / x.75) or nothing usable: the market is dropped and the admin adds it by hand.
 Basketball and other sports are unchanged. Existing imported matches are not modified.
+Basketball (NBA, NCAA ...) follows the same policy (Normal model: totals SD 18, spreads SD 13; spreads need no totals line).
+Baseball and other sports are unchanged.
