@@ -31,7 +31,7 @@ const ev = (id, extra = {}) => ({
 
 t('search sports include UFC, NHL, Nations League and official World Cup qualifier keys; MMA costs 1 credit', () => {
   const keys = SEARCH_SPORTS.map(([k]) => k);
-  assert.deepEqual(SEARCH_SPORTS.slice(0, 7).map(([k]) => k), ['soccer_epl','soccer_spain_la_liga','soccer_italy_serie_a','soccer_germany_bundesliga','soccer_uefa_champs_league','basketball_nba','baseball_mlb']);
+  assert.deepEqual(SEARCH_SPORTS.slice(0, 8).map(([k]) => k), ['soccer_epl','soccer_spain_la_liga','soccer_italy_serie_a','soccer_germany_bundesliga','soccer_uefa_champs_league','soccer_uefa_europa_league','basketball_nba','baseball_mlb']);
   for (const k of ['mma_mixed_martial_arts','icehockey_nhl','soccer_uefa_nations_league','soccer_fifa_world_cup_qualifiers_europe','soccer_fifa_world_cup_qualifiers_south_america']) assert.ok(keys.includes(k), k);
   assert.equal(marketsForSport('mma_mixed_martial_arts'), 'h2h');
   assert.equal(creditsForSport('mma_mixed_martial_arts'), 1);

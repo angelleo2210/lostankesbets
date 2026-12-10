@@ -83,7 +83,7 @@ function titleSportKey(title) {
   for (const [key, name] of rows) {
     if (!key || !name || seen.has(key)) continue;
     seen.add(key);
-    if (t.startsWith(name + ':') || t.startsWith(name + ' :')) return key;
+    if (t.startsWith(name + ':') || t.startsWith(name + ' :') || t.startsWith('UEFA ' + name + ':') || t.startsWith('UEFA ' + name + ' :')) return key; // The Odds API titles use e.g. 'UEFA Europa League:'
   }
   return null;
 }

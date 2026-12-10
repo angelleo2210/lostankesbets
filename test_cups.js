@@ -38,7 +38,7 @@ const book = (home, away) => ({ key: 'draftkings', title: 'DraftKings', markets:
       assert.equal(Auto.titleSportKey(`${label}: A vs B`), key);
     }
     // Existing leagues untouched, cups appended; generic Lines (Hard Rock) list unchanged.
-    assert.deepEqual(odds.SEARCH_SPORTS.slice(0, 7).map(([k]) => k), ['soccer_epl','soccer_spain_la_liga','soccer_italy_serie_a','soccer_germany_bundesliga','soccer_uefa_champs_league','basketball_nba','baseball_mlb']);
+    assert.deepEqual(odds.SEARCH_SPORTS.slice(0, 8).map(([k]) => k), ['soccer_epl','soccer_spain_la_liga','soccer_italy_serie_a','soccer_germany_bundesliga','soccer_uefa_champs_league','soccer_uefa_europa_league','basketball_nba','baseball_mlb']);
     assert.ok(!odds.SOCCER.some(([k]) => CUPS.some(c => c[0] === k)));
   });
 

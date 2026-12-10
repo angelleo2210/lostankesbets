@@ -12,6 +12,7 @@ const BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const LEAGUES = [
   ['esp.1', 'LaLiga'], ['eng.1', 'Premier League'], ['ita.1', 'Serie A'], ['ger.1', 'Bundesliga'], ['fra.1', 'Ligue 1'],
   ['usa.1', 'MLS'], ['por.1', 'Liga Portugal'], ['ned.1', 'Eredivisie'], ['mex.1', 'Liga MX'],
+  ['uefa.europa', 'Europa League'],
 ];
 const SEASONS = [2026, 2025]; // 2026-27 (current) and 2025-26
 const seasonLabel = y => `${y}-${String((Number(y) + 1) % 100).padStart(2, '0')}`;

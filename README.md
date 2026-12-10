@@ -283,3 +283,12 @@ Tables below are produced by `node tools/alt-lines-tables.js`. Tests: `node test
 | -0.5 (API) | -130 | +0.5 | +110 |
 | +0.5 | -400 | -0.5 | +310 |
 | +1.5 | -1550 | -1.5 | +870 |
+
+## Europa League
+
+`soccer_uefa_europa_league` (The Odds API, label "Europa League") is listed right after Champions League in the admin
+"Buscar partidos nuevos" chips (`SEARCH_SPORTS` + `ODDS_LEAGUES` in public/app.js) and in the "Reales" league dropdown (`SOCCER`).
+The Base de datos team picker has the ESPN slug `uefa.europa`. Nothing is fetched automatically: credits are only spent when the admin
+searches (about 6 per soccer league) or opens "Reales" with Europa League selected (Hard Rock FL, 3 markets, cached 5 min).
+Auto-settle asks the scores endpoint (about 2 credits) only for sports that have imported matches waiting to settle.
+`titleSportKey` also recognises the "UEFA Europa League:" title prefix. The Conference League (`soccer_uefa_europa_conference_league`, ESPN `uefa.europa.conf`) is not added.

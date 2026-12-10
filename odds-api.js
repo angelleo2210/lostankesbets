@@ -23,7 +23,7 @@ function parseEvents(data) {
   }).filter(e => e.id && e.markets.length);
 }
 // Soccer leagues only (The Odds API sport keys). No generic 'upcoming' query: it returned no Hard Rock FL markets.
-const SOCCER = [['soccer_spain_la_liga', 'LaLiga'], ['soccer_epl', 'Premier League'], ['soccer_uefa_champs_league', 'Champions League'], ['soccer_italy_serie_a', 'Serie A'], ['soccer_germany_bundesliga', 'Bundesliga'], ['soccer_usa_mls', 'MLS'], ['soccer_saudi_arabia_pro_league', 'Saudi Pro League']];
+const SOCCER = [['soccer_spain_la_liga', 'LaLiga'], ['soccer_epl', 'Premier League'], ['soccer_uefa_champs_league', 'Champions League'], ['soccer_uefa_europa_league', 'Europa League'], ['soccer_italy_serie_a', 'Serie A'], ['soccer_germany_bundesliga', 'Bundesliga'], ['soccer_usa_mls', 'MLS'], ['soccer_saudi_arabia_pro_league', 'Saudi Pro League']];
 const DEFAULT_SPORT = SOCCER[0][0];
 const cache = new Map();
 let keyProvider = null;
@@ -53,6 +53,7 @@ const SEARCH_SPORTS = [
   ['soccer_italy_serie_a', 'Serie A'],
   ['soccer_germany_bundesliga', 'Bundesliga'],
   ['soccer_uefa_champs_league', 'Champions League'],
+  ['soccer_uefa_europa_league', 'Europa League'],
   ['basketball_nba', 'NBA'],
   ['baseball_mlb', 'MLB'],
   ['mma_mixed_martial_arts', 'UFC (MMA)'],
