@@ -64,12 +64,12 @@ async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInt
   try {
   if ((tab === 'lineas' || tab === 'reales') && me?.is_admin) lineBetCounts = await api('/admin/line-bets').catch(() => ({}));
   if (tab === 'lineas') { const ls = await api('/lines'); const shown = linesInFilter(ls);
-    B.innerHTML = boletoCard() + (ls.length ? lineSportChips(ls) + (shown.length ? marketCards(shown) : '<div class="card">No hay líneas en esta categoría.</div>') : '<div class="card">No hay líneas abiertas.</div>'); bindBets(ls); bindLineFilter(); applyJump(); }
+    B.innerHTML = boletoCard() + (ls.length ? lineSportChips(ls) + '<div id="lineList">' + (shown.length ? marketCards(shown) : '<div class="card">No hay líneas en esta categoría.</div>') + '</div>' : '<div class="card">No hay líneas abiertas.</div>'); linesShown = ls; bindBets(ls); bindLineFilter(); applyJump(); }
   if (tab === 'reales') { const sp = await api('/real/sports'); window.realSport = window.realSport || sp.default; const d = await api('/real?sport=' + encodeURIComponent(window.realSport)); const ls = (await api('/lines')).filter(l => l.kind === 'real');
     const shown = linesInFilter(ls);
-    B.innerHTML = boletoCard() + `<div class="card"><label>Liga de fútbol: <select id="realSport">${sp.sports.map(x => `<option value="${esc(x.key)}"${x.key === window.realSport ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>` + '<div class="card small">Nuevas importaciones: Hard Rock Bet (Florida) vía The Odds API. Solo mercados disponibles; sin sustitución de casa. Las líneas ya importadas conservan su fuente y cuotas originales.</div>' + (d.notice ? `<div class="card">${esc(d.notice)}</div>` : '') + (d.error ? `<div class="card">${esc(d.error)}</div>` : '') + (ls.length ? lineSportChips(ls) + (shown.length ? marketCards(shown) : '<div class="card">No hay líneas en esta categoría.</div>') : '<div class="card">El administrador aún no ha agregado líneas reales.</div>') +
+    B.innerHTML = boletoCard() + `<div class="card"><label>Liga de fútbol: <select id="realSport">${sp.sports.map(x => `<option value="${esc(x.key)}"${x.key === window.realSport ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>` + '<div class="card small">Nuevas importaciones: Hard Rock Bet (Florida) vía The Odds API. Solo mercados disponibles; sin sustitución de casa. Las líneas ya importadas conservan su fuente y cuotas originales.</div>' + (d.notice ? `<div class="card">${esc(d.notice)}</div>` : '') + (d.error ? `<div class="card">${esc(d.error)}</div>` : '') + (ls.length ? lineSportChips(ls) + '<div id="lineList">' + (shown.length ? marketCards(shown) : '<div class="card">No hay líneas en esta categoría.</div>') + '</div>' : '<div class="card">El administrador aún no ha agregado líneas reales.</div>') +
       (me.is_admin && d.events ? `<div class="card"><h2>Importar evento real (admin)</h2>${d.events.slice(0, 30).map(e => `<div class="card"><b>${esc(e.sport)}: ${esc(vsTitle(e.title, e.home, e.away))}</b><div class="small">${new Date(e.starts).toLocaleString('es-US')} · ${esc(e.bookmaker)}</div>${(e.markets || []).map(m => `${Markets.NAMES[m.key]}: ${m.options.map(o => `${esc(Markets.label(m.key,o))} ${od(o.odds)}`).join(' / ')}`).join('<br>')}<button class="alt" data-imp="${esc(e.id)}">Agregar</button></div>`).join('')}</div>` : '');
-    bindBets(ls); bindLineFilter(); $('#realSport').onchange = e => { window.realSport = e.target.value; render(); }; B.querySelectorAll('[data-imp]').forEach(b => b.onclick = async () => { try { const r = await api('/admin/import', { eventId: b.dataset.imp, sport: window.realSport }); if (r.error) throw new Error(r.error); render(); } catch (e) { flash(e.message); } }); }
+    linesShown = ls; bindBets(ls); bindLineFilter(); $('#realSport').onchange = e => { window.realSport = e.target.value; render(); }; B.querySelectorAll('[data-imp]').forEach(b => b.onclick = async () => { try { const r = await api('/admin/import', { eventId: b.dataset.imp, sport: window.realSport }); if (r.error) throw new Error(r.error); render(); } catch (e) { flash(e.message); } }); }
   if (tab === 'mias') {
     const meta = s => ({
       won: { banner: 'GANADOR', cls: 'won', payK: 'Cobrado' },
@@ -294,11 +294,32 @@ function linesInFilter(ls, filter = lineFilter) {
   for (const g of linesByEvent(ls)) if (eventGroupBucket(g) === filter) for (const l of g) keep.add(l);
   return ls.filter(l => keep.has(l));
 }
+let linesShown = null; // lines currently rendered in the Líneas / Reales list (so a category tap filters them without reloading)
+// Switch sport category in place: only the active pill and the cards list change. No refetch, no rebuild of banner, nav,
+// slip or pill bar, so scroll position and all selections stay as they are. Falls back to a full render if the list is not on screen.
+function showLineFilter(next) {
+  const list = $('#lineList');
+  if (!list || !linesShown || !['lineas', 'reales'].includes(tab)) return render();
+  lineFilter = next;
+  try { localStorage.ltbLineFilter = lineFilter; } catch {}
+  const y = window.scrollY, bar = list.previousElementSibling;
+  if (bar && bar.classList.contains('line-sports')) bar.querySelectorAll('[data-line-sport]').forEach(b => {
+    const on = b.dataset.lineSport === lineFilter;
+    b.classList.toggle('on', on); b.classList.toggle('alt', !on); b.setAttribute('aria-selected', String(on));
+  });
+  // keep the page at least as tall as the viewport while the list is swapped, so a shorter category never clamps the scroll
+  const minH = document.documentElement.style.minHeight;
+  document.documentElement.style.minHeight = (y + window.innerHeight) + 'px';
+  const shown = linesInFilter(linesShown);
+  list.innerHTML = shown.length ? marketCards(shown) : '<div class="card">No hay líneas en esta categoría.</div>';
+  bindBets(linesShown);
+  window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+  document.documentElement.style.minHeight = minH;
+}
 function bindLineFilter() {
   A.querySelectorAll('[data-line-sport]').forEach(b => b.onclick = () => {
-    lineFilter = b.dataset.lineSport;
-    try { localStorage.ltbLineFilter = lineFilter; } catch {}
-    render();
+    if (b.dataset.lineSport === lineFilter) return;
+    showLineFilter(b.dataset.lineSport);
   });
 }
 function openEditor(card) {
@@ -791,9 +812,19 @@ function bindSettleSection(ls) {
   const byId = Object.fromEntries((ls || []).map(l => [String(l.id), l]));
   const paint = () => paintSettleSection(ls);
   document.querySelectorAll('[data-admin-sport]').forEach(b => b.onclick = () => {
+    if (b.dataset.adminSport === adminSettleFilter) return;
     adminSettleFilter = b.dataset.adminSport;
     try { localStorage.ltbAdminSettleFilter = adminSettleFilter; } catch {}
-    paint();
+    // Only the list and the active pill change (no rebuild of the pill bar); keep scroll position.
+    const list = $('#settleList'), y = window.scrollY;
+    if (!list) return paint();
+    document.querySelectorAll('[data-admin-sport]').forEach(x => { const on = x.dataset.adminSport === adminSettleFilter; x.classList.toggle('on', on); x.classList.toggle('alt', !on); x.setAttribute('aria-selected', String(on)); });
+    const minH = document.documentElement.style.minHeight;
+    document.documentElement.style.minHeight = (y + window.innerHeight) + 'px';
+    list.innerHTML = adminSettleCards(ls);
+    bindSettleSection(ls);
+    window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+    document.documentElement.style.minHeight = minH;
   });
   document.querySelectorAll('[data-settle]').forEach(b => b.onclick = () => {
     const line = byId[b.dataset.settle]; if (!line) return;
