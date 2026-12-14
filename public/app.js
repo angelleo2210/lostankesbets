@@ -108,7 +108,7 @@ async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInt
           <div class="hrb-row"><div class="hrb-left"><span class="hrb-tag">Simple</span><span class="hrb-name">${esc(vsTitle(b.title, b.home, b.away))}</span></div><span class="hrb-odds">${od(b.odds)}</span></div>
           <div class="hrb-sel">${esc(b.label)}${b.adjusted ? ' <span class="alt-tag">línea ajustada</span>' : ''}</div>
           <div class="hrb-money"><div><span class="k">Apostado</span><b>${fmt(b.stake)}</b></div><div><span class="k">${m.payK}</span><b>${money(b)}</b></div></div>
-          ${b.rankQualifies === false ? '<div class="hrb-dup small">No suma puntos al ranking (cuota menor a -150)</div>' : b.repeatNoPoints ? '<div class="hrb-dup small">Apuesta repetida: no suma puntos</div>' : ''}
+          ${b.rankQualifies === false ? `<div class="hrb-dup small">${b.rank_why === 'top81' ? 'No suma puntos al ranking (desde 81 pts: cuota positiva y apuesta de 50,000 o más)' : 'No suma puntos al ranking (cuota menor a -150)'}</div>` : b.repeatNoPoints ? '<div class="hrb-dup small">Apuesta repetida: no suma puntos</div>' : ''}
           <div class="hrb-foot"><button type="button" class="hrb-id" data-copy="${b.id}">#${b.id}</button><button type="button" class="hrb-share" data-sharebtn="b-${b.id}">Compartir</button>${b.cancellable ? `<button type="button" class="alt hrb-cancel" data-cancel-bet="${b.id}">Cancelar apuesta</button>` : ''}</div>
         </div></article>`;
     };
@@ -125,7 +125,7 @@ async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInt
           <div class="hrb-row"><div class="hrb-left"><span class="hrb-tag">Parlay</span><span class="hrb-name">${n}-Pick Parlay</span></div><span class="hrb-odds">${p.odds ? od(p.odds) : ''}</span></div>
           <div class="hrb-sel">${esc(picks)}</div>${p.pricing_note ? `<details class="odds-info small"><summary>Cuota estimada · Sobre la cuota</summary><div>${esc(p.pricing_note)}</div></details>` : ''}
           <div class="hrb-money"><div><span class="k">Apostado</span><b>${fmt(p.stake)}</b></div><div><span class="k">${m.payK}</span><b>${money(p)}</b></div></div>
-          ${p.rankQualifies === false ? '<div class="hrb-dup small">No suma puntos al ranking (cuota menor a -150)</div>' : p.repeatNoPoints ? '<div class="hrb-dup small">Apuesta repetida: no suma puntos</div>' : ''}
+          ${p.rankQualifies === false ? `<div class="hrb-dup small">${p.rank_why === 'top81' ? 'No suma puntos al ranking (desde 81 pts: cuota positiva y apuesta de 50,000 o más)' : 'No suma puntos al ranking (cuota menor a -150)'}</div>` : p.repeatNoPoints ? '<div class="hrb-dup small">Apuesta repetida: no suma puntos</div>' : ''}
           <div class="hrb-foot"><button type="button" class="hrb-id" data-copy="${p.id}">#${p.id}</button><button type="button" class="hrb-share" data-sharebtn="p-${p.id}">Compartir</button>${p.cancellable ? `<button type="button" class="alt hrb-cancel" data-cancel-parlay="${p.id}">Cancelar apuesta</button>` : ''}</div>
           <details class="hrb-details"><summary>Ver selecciones</summary><div class="hrb-legs">${legs}</div></details>
         </div></article>`;
@@ -211,7 +211,7 @@ async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInt
       </div>
       <div class="chips depts tb-filters">${periods.map(([k, lab]) => `<button class="chip ${tablaPeriod === k ? 'on' : 'alt'}" data-tp="${k}">${lab}</button>`).join('')}</div>
       <div class="tb-list card">${rowHtml || '<div class="small">Nadie en el ranking aún.</div>'}</div>
-      <div class="small">Orden por puntos: +3 por victoria, 0 por derrota, −7 por préstamo, −20 con bancarrota activa (1 mes). Desde 21 puntos, una victoria solo suma +3 si la cuota (o la combinada del parlay) es -150 o mejor. Podio: los 3 con más puntos (empate: mejor % de victoria, luego más dinero). Stats liquidadas (parlay = 1). Racha: 🔥 3 · 🔥🔥 5+ · 🧊 2 · 🧊🧊 3+.</div>
+      <div class="small">Orden por puntos: +3 por victoria, 0 por derrota, −7 por préstamo, −20 con bancarrota activa (1 mes). Desde 21 puntos, una victoria solo suma +3 si la cuota (o la combinada del parlay) es -150 o mejor. Desde 81 puntos, solo suma +3 si la cuota (o la combinada del parlay) es positiva (+100 o más) y la apuesta es de 50,000 o más. Podio: los 3 con más puntos (empate: mejor % de victoria, luego más dinero). Stats liquidadas (parlay = 1). Racha: 🔥 3 · 🔥🔥 5+ · 🧊 2 · 🧊🧊 3+.</div>
     </div>`;
     B.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => { tablaPeriod = b.dataset.tp; render(); });
   }
@@ -507,8 +507,16 @@ function lineCard(l) {
 }
 function slipQuote(b) { const ev = {}; for (const x of b) if (x.event) ev[x.event] = x.lines || []; return Sgp.quote(b, ev); }
 function slipLabel(b) { return ['spreads', 'totals'].includes(b.market) && b.point != null ? `${b.label} ${Markets.threshold(b.market, b)}` : b.label; }
+// 81+ tier: positive odds (+100 or better) AND stake >= 50,000, judged on the amount typed in the bar.
+function topTierState(american) { return { oddsOk: Number(american) > 0, stakeOk: Number(boletoStake) >= 50000 }; }
 function rankSlipNotice(american) {
   if (!me || me.points == null || me.points < 21) return '';
+  if (me.points >= 81) {
+    const t = topTierState(american);
+    return t.oddsOk && t.stakeOk
+      ? '<div class="slip-rank ok">Esta apuesta califica para el ranking (+3 pts)</div>'
+      : `<div class="slip-rank no">Esta apuesta no suma puntos al ranking: desde 81 puntos la cuota debe ser positiva (+100 o más) y la apuesta de 50,000 o más${!t.oddsOk ? ' (la cuota no es positiva)' : ' (el monto es menor a 50,000)'}</div>`;
+  }
   const ok = Number(american) >= -150;
   return ok
     ? '<div class="slip-rank ok">Esta apuesta califica para el ranking (+3 pts)</div>'
@@ -527,13 +535,19 @@ const BET_DEFAULT = '5000';
 const stakeShow = v => String(v ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 function rankBarNotice(american) {
   if (!me || me.points == null || me.points < 21) return '';
+  if (me.points >= 81) {
+    const t = topTierState(american);
+    return t.oddsOk && t.stakeOk
+      ? '<div class="bb-rank ok">✓ Califica para el ranking (+3 pts)</div>'
+      : `<div class="bb-rank no">⚠ No suma al ranking: desde 81 pts la cuota debe ser positiva (+100 o más) y la apuesta de 50,000 o más${!t.oddsOk ? ' — la cuota no es positiva' : ' — el monto es menor a 50,000'}</div>`;
+  }
   return Number(american) >= -150
     ? '<div class="bb-rank ok">✓ Califica para el ranking (+3 pts)</div>'
     : '<div class="bb-rank no">⚠ No suma al ranking: desde 21 pts la cuota debe ser -150 o mejor</div>';
 }
 // Floating bet bar: fixed at the bottom while there are selections. Holds the stake, payout and Apostar.
 function betBar(n, am, err) {
-  return `<div class="betbar" id="betbar" role="region" aria-label="Boleto rápido"><div class="bb-top"><span class="bb-kind">${n === 1 ? 'Simple' : 'Parlay'} · ${n} ${n === 1 ? 'selección' : 'selecciones'}</span><span class="bb-odds" id="bbodds">${od(am)}</span><button type="button" class="alt bb-clr" id="pclr" aria-label="Vaciar boleto">Vaciar</button></div>${err ? `<div class="bb-rank no">⛔ ${esc(err)}</div>` : rankBarNotice(am)}
+  return `<div class="betbar" id="betbar" data-am="${am}" role="region" aria-label="Boleto rápido"><div class="bb-top"><span class="bb-kind">${n === 1 ? 'Simple' : 'Parlay'} · ${n} ${n === 1 ? 'selección' : 'selecciones'}</span><span class="bb-odds" id="bbodds">${od(am)}</span><button type="button" class="alt bb-clr" id="pclr" aria-label="Vaciar boleto">Vaciar</button></div>${err ? `<div class="bb-rank no">⛔ ${esc(err)}</div>` : rankBarNotice(am)}
   <div class="bb-row"><label class="bb-stake"><span>Monto</span><input type="text" inputmode="numeric" pattern="[0-9,]*" autocomplete="off" enterkeyhint="done" placeholder="5,000" id="ps" value="${esc(stakeShow(boletoStake))}"></label><div class="bb-pay"><span>Pagaría</span><b id="pw">—</b></div><button type="button" class="bb-go" id="pgo">Apostar</button></div></div>`;
 }
 function bindBets(ls = []) {
@@ -577,6 +591,14 @@ function bindBets(ls = []) {
   // Plain number from the Monto box (commas/spaces stripped) — used for payout and Apostar.
   const stakeDigits = v => String(v ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
   const groupDigits = d => d.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  // 81+ tier depends on the stake: refresh the bar's ranking notice while typing the amount.
+  const refreshRankNotice = () => {
+    if (typeof me === 'undefined' || !me || me.points == null || me.points < 81) return;
+    const bar = $('#betbar'); if (!bar) return;
+    const old = bar.querySelector('.bb-rank'); if (!old) return;
+    const tmp = document.createElement('div'); tmp.innerHTML = rankBarNotice(Number(bar.dataset.am));
+    if (tmp.firstElementChild) old.replaceWith(tmp.firstElementChild);
+  };
   const payoutHint = () => {
     const el = $('#pw'); if (!el || !boleto.length) return;
     const s = Number(stakeDigits($('#ps')?.value));
@@ -621,7 +643,7 @@ function bindBets(ls = []) {
     boletoStake = stakeDigits(raw); const shown = groupDigits(boletoStake);
     if (shown !== raw) { el.value = shown; let i = shown.length, k = 0; while (i > 0 && k < right) { i--; if (/\d/.test(shown[i])) k++; }
       try { if (el.setSelectionRange) el.setSelectionRange(i, i); } catch {} }
-    payoutHint(); };
+    payoutHint(); refreshRankNotice(); };
   payoutHint();
   if ($('#pgo')) $('#pgo').onclick = async () => {
     const go = $('#pgo'); if (go.disabled) return;

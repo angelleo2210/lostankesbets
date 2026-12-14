@@ -30,6 +30,17 @@ function oddsQualify(american) {
   if (!Number.isFinite(o) || (o > -100 && o < 100)) return false;
   return o >= RANK_MIN_ODDS;
 }
+const RANK_TOP_GATE = 81;        // from 81 ranking points on: positive odds AND stake >= 50,000
+const RANK_TOP_MIN_STAKE = 50000;
+// American odds are "positive" from +100 up (decimal >= 2.00). Exactly +100 counts.
+function topTierQualify(american, stake) { return Number(american) > 0 && Number(stake) >= RANK_TOP_MIN_STAKE; }
+// -> { ok: 0|1, why: null | 'odds21' | 'top81' } decided with the user's ranking points AT PLACEMENT and stored on the bet,
+// so existing bets keep the decision they were given and nothing is recomputed.
+function rankDecision(points, american, stake) {
+  if (points >= RANK_TOP_GATE) return topTierQualify(american, stake) ? { ok: 1, why: null } : { ok: 0, why: 'top81' };
+  if (points >= RANK_POINTS_GATE && !oddsQualify(american)) return { ok: 0, why: 'odds21' };
+  return { ok: 1, why: null };
+}
 
 // Recompensas top 3 (sin admin). minRank: rango máximo requerido (1 = solo el primero).
 // Política: un ítem desbloqueado se CONSERVA para siempre como trofeo (tabla unlocks);
@@ -143,6 +154,8 @@ function open(file = 'data.db') {
     if (!cols.includes('sel_key')) db.exec(`ALTER TABLE ${t} ADD COLUMN sel_key TEXT`);
     if (!cols.includes('rank_qualifies')) db.exec(`ALTER TABLE ${t} ADD COLUMN rank_qualifies INTEGER`);
   }
+
+  for (const t of ['bets', 'parlays']) if (!db.prepare(`PRAGMA table_info(${t})`).all().some(c => c.name === 'rank_why')) db.exec(`ALTER TABLE ${t} ADD COLUMN rank_why TEXT`);
 
   // Alternate ("ajustada") lines: the point the user actually bet on. NULL = the API line (all legacy bets).
   for (const t of ['bets', 'parlay_legs']) if (!db.prepare(`PRAGMA table_info(${t})`).all().some(c => c.name === 'point')) db.exec(`ALTER TABLE ${t} ADD COLUMN point REAL`);
@@ -770,8 +783,8 @@ function open(file = 'data.db') {
         const u = db.prepare('SELECT coins FROM users WHERE id=?').get(userId);
         if (u.coins < stake) err('No tienes suficientes monedas');
         db.prepare('UPDATE users SET coins=coins-? WHERE id=?').run(stake, userId);
-        const rankOk = api.rankingPoints(userId) < RANK_POINTS_GATE || oddsQualify(pr.odds) ? 1 : 0;
-        return Number(db.prepare('INSERT INTO bets(user_id,line_id,option_id,stake,odds,ts,rank_qualifies,point) VALUES(?,?,?,?,?,?,?,?)').run(userId, o.line_id, o.id, stake, pr.odds, now(), rankOk, pr.point).lastInsertRowid);
+        const rd = rankDecision(api.rankingPoints(userId), pr.odds, stake);
+        return Number(db.prepare('INSERT INTO bets(user_id,line_id,option_id,stake,odds,ts,rank_qualifies,point,rank_why) VALUES(?,?,?,?,?,?,?,?,?)').run(userId, o.line_id, o.id, stake, pr.odds, now(), rd.ok, pr.point, rd.why).lastInsertRowid);
       });
     },
     placeParlay(userId, optionIds, stake, t = Date.now(), adj = null) {
@@ -797,8 +810,8 @@ function open(file = 'data.db') {
         if (u.coins < stake) err('No tienes suficientes monedas');
         db.prepare('UPDATE users SET coins=coins-? WHERE id=?').run(stake, userId);
         const combinedDec = q.modeled ? q.dec : legs.reduce((m, o) => m * dec(o.odds), 1);
-        const rankOk = api.rankingPoints(userId) < RANK_POINTS_GATE || oddsQualify(toAmerican(combinedDec)) ? 1 : 0;
-        const pid = Number(db.prepare('INSERT INTO parlays(user_id,stake,ts,same_event,pricing,odds_dec,rank_qualifies) VALUES(?,?,?,?,?,?,?)').run(userId, stake, now(), Markets.hasSameEvent(legMeta) ? 1 : 0, q.modeled ? JSON.stringify({ version: Sgp.VERSION, groups: q.groups }) : null, q.modeled ? q.dec : null, rankOk).lastInsertRowid);
+        const rd = rankDecision(api.rankingPoints(userId), toAmerican(combinedDec), stake); const rankOk = rd.ok;
+        const pid = Number(db.prepare('INSERT INTO parlays(user_id,stake,ts,same_event,pricing,odds_dec,rank_qualifies,rank_why) VALUES(?,?,?,?,?,?,?,?)').run(userId, stake, now(), Markets.hasSameEvent(legMeta) ? 1 : 0, q.modeled ? JSON.stringify({ version: Sgp.VERSION, groups: q.groups }) : null, q.modeled ? q.dec : null, rankOk, rd.why).lastInsertRowid);
         for (const o of legs) db.prepare('INSERT INTO parlay_legs(parlay_id,line_id,option_id,odds,point) VALUES(?,?,?,?,?)').run(pid, o.line_id, o.id, o.odds, o.adjusted ? o.point : null);
         return pid;
       });
@@ -1567,4 +1580,4 @@ function open(file = 'data.db') {
   api._testAllowDisabled = false;
   return api;
 }
-module.exports = { rankCmp, winPct, open, BANK, addMonthNY, BONUS, FACIAL, REWARDS, profit, dec, toAmerican, START_COINS, PODIUM_MIN_SETTLED, RANK_POINTS_GATE, RANK_MIN_ODDS, oddsQualify };
+module.exports = { RANK_TOP_GATE, RANK_TOP_MIN_STAKE, topTierQualify, rankDecision, rankCmp, winPct, open, BANK, addMonthNY, BONUS, FACIAL, REWARDS, profit, dec, toAmerican, START_COINS, PODIUM_MIN_SETTLED, RANK_POINTS_GATE, RANK_MIN_ODDS, oddsQualify };
