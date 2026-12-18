@@ -518,4 +518,57 @@ button.an-refresh{width:auto;margin-top:6px;padding:5px 10px;font-size:12px;bord
 .card.line[class*="sp-"] .loc-badge{display:inline-block;font-size:9px;font-weight:900;letter-spacing:.07em;line-height:1;color:#0b1020;background:linear-gradient(90deg,var(--sp2),var(--sp1));border-radius:3px;padding:3px 5px;white-space:nowrap;max-width:100%;box-sizing:border-box}
 .card.line[class*="sp-"] .event-date{color:#aebbd1}
 .card.line[class*="sp-"] .market-admin summary{color:#aebbd1}
+
+/* Propuesta 2 (dic 17): parte superior full color */
+.bank-banner{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:10px 0;padding:10px 14px;border-radius:12px;font-weight:700}
+.bank-banner b{font-weight:900}
+.bank-banner .bb-sep{opacity:.7}
+.bank-banner .bb-badge{margin-left:auto;width:20px;height:20px;border-radius:50%;background:#fff;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;flex:none}
+.bank-banner .bb-warn{flex-basis:100%}
+.bank-banner.ok{color:#f0fdf4;background:linear-gradient(90deg,#047857 0%,#10b981 60%,#34d399 100%);border:1px solid #6ee7b7;box-shadow:0 4px 0 #065f46,0 8px 20px #10b9814d,inset 0 1px 0 #ffffff55;text-shadow:0 1px 2px #0004}
+.bank-banner.ok b{color:#fff}
+.bank-banner.ok .bb-badge{color:#047857}
+.bank-banner.debt{color:#fee2e2;background:linear-gradient(90deg,#991b1b 0%,#dc2626 60%,#ef4444 100%);border:1px solid #fca5a5;box-shadow:0 4px 0 #7f1d1d,0 8px 20px #dc26264d,inset 0 1px 0 #ffffff40;text-shadow:0 1px 2px #0004}
+.bank-banner.debt b{color:#fff}
+.bank-banner.debt .bb-badge{color:#b91c1c}
+nav.topnav{display:flex;flex-wrap:wrap;gap:6px}
+nav.topnav button{--c:#22c55e;flex:1 1 0;min-width:50px;width:auto;margin:0;min-height:60px;padding:7px 3px;border-radius:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12.5px;font-weight:800;line-height:1.15;text-align:center;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--c) 26%,#16213d),color-mix(in srgb,var(--c) 10%,#0f1830));color:#f8fafc;
+  border:1px solid color-mix(in srgb,var(--c) 60%,transparent);border-top:3px solid var(--c);border-bottom:3px solid color-mix(in srgb,var(--c) 45%,#0b1222);
+  box-shadow:0 3px 8px #0007,inset 0 1px 0 #ffffff1f}
+nav.topnav button .ti{width:18px;height:18px;color:var(--c);flex:none;filter:drop-shadow(0 0 4px color-mix(in srgb,var(--c) 60%,transparent))}
+nav.topnav .t-lineas{--c:#22c55e}nav.topnav .t-reales{--c:#22d3ee}nav.topnav .t-mias{--c:#60a5fa}nav.topnav .t-tabla{--c:#fbbf24}nav.topnav .t-juegos{--c:#e879f9}nav.topnav .t-banco{--c:#2dd4bf}
+nav.topnav .t-perfil{--c:#a78bfa}nav.topnav .t-basedatos{--c:#fb923c}nav.topnav .t-admin{--c:#fb7185}
+nav.topnav button.sec{flex:1 1 30%;flex-direction:row;min-height:44px;gap:7px;font-size:13.5px}
+nav.topnav button.on,nav.topnav button.on.alt{background:linear-gradient(180deg,color-mix(in srgb,var(--c) 78%,#fff),var(--c));color:#0b1020;border-color:color-mix(in srgb,var(--c) 60%,#fff);border-top-color:#fff;border-bottom-color:color-mix(in srgb,var(--c) 55%,#000);box-shadow:0 0 18px color-mix(in srgb,var(--c) 60%,transparent),inset 0 1px 0 #ffffff88;text-shadow:none}
+nav.topnav button.on .ti{color:#0b1020;filter:none}
+nav.topnav button:active{transform:translateY(1px)}
+.bono{margin:9px 0 2px}
+.bono .bono-bar{display:flex;align-items:center;gap:9px;width:100%;margin:0;padding:8px 12px;border-radius:12px;background:linear-gradient(90deg,#f59e0b,#fbbf24 55%,#fde047);color:#3b2200;font-weight:800;border:1px solid #fde68a;box-shadow:0 3px 0 #b45309,0 6px 16px #f59e0b4d;text-align:left}
+.bono .bono-ic{font-size:19px;line-height:1}
+.bono .bono-tx{flex:1;font-size:13.5px}
+.bono .bono-time{font-size:13px;background:#3b2200;color:#fde68a;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.bono button.bono-ready{background:linear-gradient(90deg,#facc15,#fde047 50%,#fef08a);box-shadow:0 3px 0 #a16207,0 0 18px #facc1580;animation:bonoPulse 1.8s ease-in-out infinite}
+.bono button.bono-ready .bono-time{background:#14532d;color:#bbf7d0}
+@keyframes bonoPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.12)}}
+@media(prefers-reduced-motion:reduce){.bono button.bono-ready{animation:none}}
+.card.slip.empty.help{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:10px 0 8px;border-radius:12px;background:linear-gradient(90deg,#1d4ed84d,#0ea5e926 60%,#1e293b);border:1.5px solid #38bdf8;box-shadow:0 0 14px #38bdf833;opacity:1}
+.card.slip.empty.help .small{color:#e0f2fe;font-size:12.5px}
+.card.slip.empty.help b{color:#7dd3fc}
+.card.slip.empty.help .help-i{font-size:20px;line-height:1;filter:drop-shadow(0 0 6px #38bdf8aa)}
+.line-sports{gap:8px;margin:8px 0}
+.line-sports .chip{--c:#818cf8;--c2:#a78bfa;border-radius:999px;padding:6px 13px;font-size:13px;font-weight:800;margin:0;white-space:nowrap}
+.line-sports .chip.sp-all{--c:#16a34a;--c2:#4ade80}
+.line-sports .chip.sp-basketball{--c:#ea580c;--c2:#f59e0b}
+.line-sports .chip.sp-soccer{--c:#047857;--c2:#10b981}
+.line-sports .chip.sp-baseball{--c:#1d4ed8;--c2:#3b82f6}
+.line-sports .chip.sp-football{--c:#dc2626;--c2:#f59e0b}
+.line-sports .chip.sp-hockey{--c:#0891b2;--c2:#22d3ee}
+.line-sports .chip.sp-mma{--c:#be123c;--c2:#f43f5e}
+.line-sports .chip.sp-tennis{--c:#65a30d;--c2:#a3e635}
+.line-sports .chip.sp-locales{--c:#4f46e5;--c2:#8b5cf6}
+.line-sports .chip.sp-other{--c:#7c3aed;--c2:#a78bfa}
+.line-sports .chip.alt{background:color-mix(in srgb,var(--c) 16%,#111a30);color:#f1f5f9;border:1.5px solid color-mix(in srgb,var(--c2) 70%,transparent);box-shadow:0 2px 0 color-mix(in srgb,var(--c) 45%,#0b1222)}
+.line-sports .chip.on{background:linear-gradient(90deg,var(--c),var(--c2));color:#fff;border:1.5px solid color-mix(in srgb,var(--c2) 55%,#fff);box-shadow:0 2px 0 color-mix(in srgb,var(--c) 55%,#000),0 0 12px color-mix(in srgb,var(--c2) 55%,transparent);text-shadow:0 1px 2px #0006}
+.line-sports .chip.on.sp-all,.line-sports .chip.on.sp-basketball,.line-sports .chip.on.sp-tennis,.line-sports .chip.on.sp-hockey{color:#0b1020;text-shadow:none}
 </style></head><body><main id="app"></main><script src="intro.js"></script><script src="avatar-catalog.js"></script><script src="avatar.js"></script><script src="store.js"></script><script src="markets.js"></script><script src="sgp.js"></script><script src="roulette-ui.js"></script><script src="lineups.js"></script><script src="app.js"></script><script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{}));</script></body></html>

@@ -45,11 +45,24 @@ async function start() {
     const d = await api(mode === 'setup' ? '/setup' : mode === 'register' ? '/register' : '/login', b);
     token = localStorage.token = d.token; history.replaceState(null, '', '/'); start(); } catch (e) { flash(e.message); } };
 }
+// Propuesta 2 (dic 17): íconos finos de las pestañas. Solo presentación.
+const TAB_ICONS = {
+  lineas: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  reales: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  mias: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  tabla: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/>',
+  juegos: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  banco: '<path d="M3 10 12 4l9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>',
+  perfil: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  basedatos: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  admin: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+};
+function tabIcon(k) { return TAB_ICONS[k] ? `<svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_ICONS[k]}</svg>` : ''; }
 async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInterval(tcBarT); if (window.RouletteUI && RouletteUI.stop) RouletteUI.stop();
   if (tab === 'tienda') tab = 'lineas';
   me = await api('/me'); if (tab === 'basedatos' && !me.is_admin) tab = 'lineas'; if (!RW.length) RW = await api('/rewards').catch(() => []);
   const tabs = [['lineas', 'Líneas'], ['reales', 'Reales'], ['mias', 'Mis apuestas'], ['tabla', 'Tabla'], ['juegos', 'Retos' + (me.retosPend ? ` (${me.retosPend})` : '')], ['banco', 'Banco'], ['perfil', 'Mi perfil']].concat(me.is_admin ? [['basedatos', 'Base de datos'], ['admin', 'Admin']] : []);
-  A.innerHTML = `${coverBanner(me)}${bankBanner(me.bank)}<nav>${tabs.map(([k, v]) => `<button class="${k === tab ? '' : 'alt'}" data-t="${k}">${v}</button>`).join('')}</nav>
+  A.innerHTML = `${coverBanner(me)}${bankBanner(me.bank)}<nav class="topnav">${tabs.map(([k, v]) => `<button class="${k === tab ? 'on' : 'alt'} t-${k}${['perfil', 'basedatos', 'admin'].includes(k) ? ' sec' : ''}" data-t="${k}">${tabIcon(k)}<span>${v}</span></button>`).join('')}</nav>
   <div id="bono" class="bono"></div><p id="msg" class="err"></p><div id="body"></div><button class="alt" id="out">Salir</button>`;
   A.querySelectorAll('nav button').forEach(b => b.onclick = () => {
     const next = b.dataset.t;
@@ -280,13 +293,15 @@ function eventGroupBucket(group) {
   const base = (group || []).find(l => l.home) || (group || [])[0];
   return Markets.eventBucket(base);
 }
+// Bucket de filtro -> estilo/ícono por deporte (Otros usa el trofeo; NFL/Tenis caen en Otros).
+const CHIP_LOOK = { all: 'all', soccer: 'soccer', mma: 'mma', hockey: 'hockey', basketball: 'basketball', baseball: 'baseball', locales: 'locales', other: 'other' };
 function lineSportChips(ls) {
   const groups = linesByEvent(ls);
   const counts = { all: groups.length };
   for (const g of groups) { const b = eventGroupBucket(g); counts[b] = (counts[b] || 0) + 1; }
   if (lineFilter !== 'all' && !counts[lineFilter]) lineFilter = 'all';
   const chips = [['all', 'Todos']].concat(Markets.BUCKETS.filter(([k]) => counts[k]));
-  return `<div class="chips depts line-sports" role="tablist" aria-label="Filtrar por deporte">${chips.map(([k, lab]) => `<button type="button" class="chip ${lineFilter === k ? 'on' : 'alt'}" data-line-sport="${k}" role="tab" aria-selected="${lineFilter === k}">${esc(lab)} (${counts[k] || 0})</button>`).join('')}</div>`;
+  return `<div class="chips depts line-sports" role="tablist" aria-label="Filtrar por deporte">${chips.map(([k, lab]) => `<button type="button" class="chip ${lineFilter === k ? 'on' : 'alt'} sp-${CHIP_LOOK[k] || 'other'}" data-line-sport="${k}" role="tab" aria-selected="${lineFilter === k}">${CHIP_LOOK[k] ? `<span class="chip-ic" aria-hidden="true">${SPORT_LOOK[CHIP_LOOK[k]][0]}</span> ` : ''}${esc(lab)} (${counts[k] || 0})</button>`).join('')}</div>`;
 }
 function linesInFilter(ls, filter = lineFilter) {
   if (filter === 'all') return ls;
@@ -435,7 +450,7 @@ function stepHead(l, name, extra, paused) {
 }
 // Opción B (dic 17): color por deporte en las tarjetas de partidos. Solo presentación.
 const SPORT_LOOK = {
-  basketball: ['🏀', 'NBA'], soccer: ['⚽', 'Fútbol'], baseball: ['⚾', 'MLB'], football: ['🏈', 'NFL'], hockey: ['🏒', 'NHL'],
+  all: ['🌎', 'Todos'], basketball: ['🏀', 'NBA'], soccer: ['⚽', 'Fútbol'], baseball: ['⚾', 'MLB'], football: ['🏈', 'NFL'], hockey: ['🏒', 'NHL'],
   mma: ['🥊', 'UFC'], tennis: ['🎾', 'Tenis'], locales: ['🎟️', 'Locales'], other: ['🏆', 'Otros'],
 };
 function sportLook(l) {
@@ -555,7 +570,7 @@ function rankSlipNotice(american) {
     : '<div class="slip-rank no">Esta apuesta no suma puntos al ranking: desde 21 puntos la cuota debe ser -150 o mejor</div>';
 }
 function boletoCard() {
-  if (!boleto.length) return '<div class="card slip empty"><div class="small">Toca una cuota para marcarla en azul. Abajo verás la cuota y cuánto pagaría.</div></div>';
+  if (!boleto.length) return '<div class="card slip empty help"><span class="help-i" aria-hidden="true">👆</span><div class="small"><b>Toca una cuota</b> para marcarla en azul. Abajo verás la cuota y cuánto pagaría.</div></div>';
   const n = boleto.length, q = n > 1 ? slipQuote(boleto) : {}, d = q.dec || boleto.reduce((m, b) => m * dec(b.odds), 1);
   const kind = n === 1 ? 'Simple' : 'Parlay';
   return `<div class="card slip"><h2>🎟️ Boleto · ${kind} (${n}/15)</h2><div class="slip-list">${boleto.map(b => `<div class="slip-row"><span class="small">${esc(vsTitle(b.title, b.home, b.away))}: <b>${esc(slipLabel(b))} ${od(b.odds)}</b>${b.adj ? ' <span class="alt-tag">línea ajustada</span>' : ''}</span><button type="button" class="alt slip-x" data-rm="${b.id}" aria-label="Quitar">✕</button></div>`).join('')}</div>
@@ -1103,7 +1118,7 @@ const streakTag = (st, big) => { if (!st) return ''; const I = !!st.intense, z =
 let tablaPeriod = 'temporada', bonoT;
 async function bonusBar() { const el = $('#bono'); if (!el) return; const b = await api('/bonus').catch(() => null); if (!b) return; clearInterval(bonoT);
   const paint = () => { const left = b.nextAt ? b.nextAt - Date.now() : 0;
-    el.innerHTML = left <= 0 ? `<button id="bonob">🎁 Reclamar bono diario +${fmt(b.amount)}</button>` : `<span class="small">🎁 Próximo bono en ${Math.floor(left / 3600000)} h ${Math.floor(left % 3600000 / 60000)} min</span>`;
+    el.innerHTML = left <= 0 ? `<button id="bonob" class="bono-bar bono-ready"><span class="bono-ic">🎁</span><span class="bono-tx">¡Bono diario disponible!</span><span class="bono-time">Reclamar +${fmt(b.amount)}</span></button>` : `<div class="bono-bar"><span class="bono-ic">🎁</span><span class="bono-tx">Próximo bono diario</span><span class="bono-time">⏱ ${Math.floor(left / 3600000)} h ${Math.floor(left % 3600000 / 60000)} min</span></div>`;
     const bt = $('#bonob'); if (bt) bt.onclick = async () => { try { const r = await api('/bonus', {}); flash(r.claimed ? `+${fmt(r.amount)} monedas 🎉` : 'Ya lo reclamaste hoy'); render(); } catch (e) { flash(e.message); } }; };
   paint(); bonoT = setInterval(paint, 30000); }
 // ---- Juegos: Piedra, Papel o Tijera ----
@@ -1389,8 +1404,9 @@ async function gamesView(B) {
 // Header: current balance (cash icon) + bank debt (card icon). One balance today; not separate wallets.
 function bankBanner(k) { if (!k) return '';
   const warn = k.state === 'closed_permanent' ? '🔒 Préstamos cerrados por 5 bancarrotas.' : k.state === 'loan_limit' ? '⛔ Ya usaste tus 10 préstamos. No puedes pedir más.' : '';
-  return `<div class="bank-banner ${k.debt > 0 ? 'debt' : 'ok'}" style="margin:8px 0;padding:8px 12px;border-radius:10px;font-weight:600;${k.debt > 0 ? 'background:#7f1d1d;color:#fee2e2;border:1px solid #dc2626' : 'background:#14532d;color:#dcfce7;border:1px solid #22c55e'}">
-    <span title="Saldo">💵 Saldo ${fmt(me.coins)}</span> · <span title="Deuda con el banco">💳 ${k.debt > 0 ? `Deuda ${fmt(k.debt)}` : 'Al día con el banco'}</span>${warn ? `<div class="small" style="font-weight:600">${warn}</div>` : ''}</div>`; }
+  const debt = k.debt > 0;
+  return `<div class="bank-banner ${debt ? 'debt' : 'ok'}">
+    <span title="Saldo">💵 Saldo <b>${fmt(me.coins)}</b></span> <span class="bb-sep">·</span> <span title="Deuda con el banco">💳 ${debt ? `Deuda <b>${fmt(k.debt)}</b>` : 'Al día con el banco'}</span><span class="bb-badge" aria-hidden="true">${debt ? '!' : '✓'}</span>${warn ? `<div class="small bb-warn" style="font-weight:600">${warn}</div>` : ''}</div>`; }
 async function bankView(B) {
   const b = await api('/bank'), when = t => new Date(t).toLocaleString('es-US', { timeZone: 'America/New_York' }) + ' (hora de Nueva York)';
   const stateTxt = b.state === 'closed_permanent' ? (b.adminResetsLeft ? '🔒 Préstamos cerrados por 5 bancarrotas. Solo el administrador puede aprobar tu único nuevo comienzo. Puedes pagar tu deuda.' : '🔒 Préstamos cerrados permanentemente. Puedes pagar tu deuda.') : b.state === 'loan_limit' ? '⛔ Ya usaste tus 10 préstamos. No puedes pedir más.' : '🏦 Banco abierto';
