@@ -476,4 +476,46 @@ button.an-refresh{width:auto;margin-top:6px;padding:5px 10px;font-size:12px;bord
 .lu-p{display:flex;align-items:center;gap:6px;padding:5px 4px;border-bottom:1px solid #1e293b}.lu-p input{width:auto;margin:0}
 .lu-match{border:1px solid #334155;border-radius:8px;margin:6px 0;background:#0f172a}.lu-match>summary{padding:8px;cursor:pointer}.lu-match>*:not(summary){margin:0 8px 8px}
 .lu-res{display:inline-block;min-width:18px;text-align:center;border-radius:4px;font-size:11px;font-weight:800;padding:0 4px}.lu-G{background:#16a34a;color:#fff}.lu-E{background:#64748b;color:#fff}.lu-P{background:#dc2626;color:#fff}
+
+/* Opción B (dic 17): tarjetas de partidos más vivas, color por deporte y equipo local en recuadro rectangular */
+.card.line[class*="sp-"]{--sp1:#818cf8;--sp2:#a78bfa;--sp3:#c4b5fd;position:relative;background:linear-gradient(165deg,#253458 0%,#1a2642 55%,#16203a 100%);border:1px solid #3a4d78;border-radius:16px;box-shadow:0 10px 24px #0008;padding:0 12px 12px;overflow:hidden}
+.card.line.sp-basketball{--sp1:#f97316;--sp2:#fbbf24;--sp3:#fb7185}
+.card.line.sp-soccer{--sp1:#10b981;--sp2:#34d399;--sp3:#a3e635}
+.card.line.sp-baseball{--sp1:#2563eb;--sp2:#3b82f6;--sp3:#60a5fa}
+.card.line.sp-football{--sp1:#dc2626;--sp2:#f59e0b;--sp3:#fb923c}
+.card.line.sp-hockey{--sp1:#06b6d4;--sp2:#67e8f9;--sp3:#e0f2fe}
+.card.line.sp-mma{--sp1:#e11d48;--sp2:#f43f5e;--sp3:#fb7185}
+.card.line.sp-tennis{--sp1:#84cc16;--sp2:#bef264;--sp3:#d9f99d}
+.card.line.sp-locales,.card.line.sp-other{--sp1:#6366f1;--sp2:#8b5cf6;--sp3:#a78bfa}
+.card.line[class*="sp-"]::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:linear-gradient(90deg,var(--sp1),var(--sp2),var(--sp3))}
+.card.line[class*="sp-"] .line-hd{margin:0 -12px 8px;padding:13px 12px 9px;background:linear-gradient(90deg,color-mix(in srgb,var(--sp1) 24%,transparent) 0%,color-mix(in srgb,var(--sp2) 11%,transparent) 45%,transparent 100%);border-bottom:1px solid color-mix(in srgb,var(--sp1) 22%,transparent)}
+.card.line[class*="sp-"] .line-hd h2{font-size:15.5px;color:#fff;font-weight:700}
+.card.line[class*="sp-"].is-closed::before{filter:saturate(.45) brightness(.85)}
+.card.line[class*="sp-"].is-closed .line-hd{background:linear-gradient(90deg,#64748b33 0%,color-mix(in srgb,var(--sp1) 8%,transparent) 60%,transparent 100%)}
+.card.line .pills{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 2px}
+.card.line .pill{font-size:10.5px;font-weight:800;letter-spacing:.03em;padding:2px 9px;border-radius:999px;line-height:1.5;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.card.line .pill-sport{background:#fff;color:color-mix(in srgb,var(--sp1) 72%,#000);box-shadow:0 1px 4px #0006}
+.card.line .pill-kind{background:#06b6d4;color:#04202a}
+.card.line .pill-open{background:#22c55e;color:#04240f}
+.card.line .pill-closed{background:#ef4444;color:#fff}
+.card.line[class*="sp-"] button.alt.edit-open{background:linear-gradient(90deg,#3b4d78,#334368);border:1px solid #5b70a0;color:#fff;border-radius:9px}
+.card.line .lock-pill{display:inline-block;margin-top:6px;font-size:12px;font-weight:700;color:#fecaca;background:#7f1d1d66;border:1px solid #ef444488;border-radius:8px;padding:3px 8px}
+.card.line .pause-pill{display:inline-block;margin-top:6px;font-size:12px;font-weight:700;color:#fde68a;background:#78350f66;border:1px solid #f59e0b88;border-radius:8px;padding:3px 8px}
+.card.line[class*="sp-"] .market-head{color:#c3cfe3;font-weight:700}
+.card.line[class*="sp-"] .alt-step button.alt-b{background:#0d1730;color:#fde68a;border:1px solid #f59e0b66}
+.card.line[class*="sp-"] .event-market-grid{row-gap:6px}
+.card.line[class*="sp-"] .event-market-grid .odds,.card.line[class*="sp-"] .event-market-grid button.odds,.card.line[class*="sp-"] .prop-row .odds,.card.line[class*="sp-"] .prop-row button.odds{background:linear-gradient(180deg,#1d2c4f,#111c36);border:1px solid #4a5f92;border-bottom:3px solid #2b3c66;box-shadow:0 2px 6px #0006,inset 0 1px 0 #ffffff14;border-radius:9px}
+.card.line[class*="sp-"] .odds-n{font-weight:900;font-size:16px}
+.card.line[class*="sp-"] .odds[data-sg="neg"] .odds-n{color:#7dd3fc}
+.card.line[class*="sp-"] .odds[data-sg="pos"] .odds-n{color:#4ade80;text-shadow:0 0 12px #4ade8070}
+.card.line[class*="sp-"] .market-point{color:#fff;font-weight:700}
+.card.line[class*="sp-"] .odds.off{opacity:.55;filter:saturate(.7);box-shadow:none}
+.card.line[class*="sp-"] .event-market-grid button.odds.on,.card.line[class*="sp-"] .prop-row button.odds.on,button.odds.on{background:#0369a1;border-color:#7dd3fc;border-bottom-color:#38bdf8;color:#f0f9ff;box-shadow:0 0 0 2px #7dd3fc,0 0 14px #38bdf888}
+.card.line[class*="sp-"] button.odds.on .odds-n,.card.line[class*="sp-"] button.odds.on .market-point{color:#fff;text-shadow:none}
+.card.line[class*="sp-"] .event-team{color:#dbe4f3;font-weight:600}
+.card.line[class*="sp-"] .event-team .tn{overflow-wrap:anywhere;min-width:0}
+.card.line[class*="sp-"] .event-team.home-team{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--sp1) 26%,transparent),color-mix(in srgb,var(--sp2) 10%,transparent));border:1px solid color-mix(in srgb,var(--sp1) 55%,transparent);border-left:5px solid var(--sp1);border-radius:6px;padding:6px 7px 6px 8px;margin-right:6px;color:#fff;font-weight:800;box-shadow:0 0 14px color-mix(in srgb,var(--sp1) 15%,transparent)}
+.card.line[class*="sp-"] .loc-badge{display:inline-block;font-size:9px;font-weight:900;letter-spacing:.07em;line-height:1;color:#0b1020;background:linear-gradient(90deg,var(--sp2),var(--sp1));border-radius:3px;padding:3px 5px;white-space:nowrap;max-width:100%;box-sizing:border-box}
+.card.line[class*="sp-"] .event-date{color:#aebbd1}
+.card.line[class*="sp-"] .market-admin summary{color:#aebbd1}
 </style></head><body><main id="app"></main><script src="intro.js"></script><script src="avatar-catalog.js"></script><script src="avatar.js"></script><script src="store.js"></script><script src="markets.js"></script><script src="sgp.js"></script><script src="roulette-ui.js"></script><script src="lineups.js"></script><script src="app.js"></script><script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{}));</script></body></html>

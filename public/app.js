@@ -433,6 +433,31 @@ function stepHead(l, name, extra, paused) {
   const k = altShift[l.id] || 0, mn = l.alt.steps[0].shift, mx = l.alt.steps[l.alt.steps.length - 1].shift;
   return `${head}<span class="alt-step"><button type="button" class="alt-b" data-step="${l.id}" data-d="-1" aria-label="${name}: bajar línea"${k <= mn ? ' disabled' : ''}>−</button><button type="button" class="alt-b" data-step="${l.id}" data-d="1" aria-label="${name}: subir línea"${k >= mx ? ' disabled' : ''}>+</button></span>${k ? '<span class="alt-tag" title="La línea original del casino es otra; la cuota se recalcula">línea ajustada</span>' : ''}</span>`;
 }
+// Opción B (dic 17): color por deporte en las tarjetas de partidos. Solo presentación.
+const SPORT_LOOK = {
+  basketball: ['🏀', 'NBA'], soccer: ['⚽', 'Fútbol'], baseball: ['⚾', 'MLB'], football: ['🏈', 'NFL'], hockey: ['🏒', 'NHL'],
+  mma: ['🥊', 'UFC'], tennis: ['🎾', 'Tenis'], locales: ['🎟️', 'Locales'], other: ['🏆', 'Otros'],
+};
+function sportLook(l) {
+  if (!l || l.kind !== 'real') return 'locales';
+  const s = String(l.sport || ''), k = String(l.sport_key || ''), t = String(l.title || '');
+  if (s === 'soccer' || /^soccer_/.test(k)) return 'soccer';
+  if (s === 'mma' || /^(mma|boxing)_/.test(k)) return 'mma';
+  if (s === 'hockey' || /^icehockey_/.test(k)) return 'hockey';
+  if (s === 'basketball' || /^basketball_/.test(k)) return 'basketball';
+  if (s === 'baseball' || /^baseball_/.test(k)) return 'baseball';
+  if (/^americanfootball_/.test(k) || /^(NFL|NCAAF)\b/.test(t)) return 'football';
+  if (/^tennis_/.test(k) || /^(ATP|WTA)\b/.test(t)) return 'tennis';
+  return 'other';
+}
+function sportPill(l) {
+  const look = sportLook(l), [icon, label] = SPORT_LOOK[look];
+  const league = String(l.title || '').includes(':') ? String(l.title).split(':')[0].trim() : '';
+  const text = l.kind === 'real' && league && league.length <= 22 ? league : label;
+  return `<span class="pill pill-sport">${icon} ${esc(text)}</span>`;
+}
+// data-sg keeps the class list ("odds on") intact for existing checks.
+function oddsSign(o) { return Number(o) > 0 ? ' data-sg="pos"' : Number(o) < 0 ? ' data-sg="neg"' : ''; }
 function marketCards(ls) {
   return linesByEvent(ls).map(group => {
     const base = group.find(l => l.home) || group[0];
@@ -447,13 +472,19 @@ function marketCards(ls) {
       o = altEff(l, o);
       const on = boleto.some(b => b.id === o.id), key = l.market || 'h2h';
       const content = `${key !== 'h2h' ? `<span class="market-point">${esc(Markets.threshold(key, o))}</span>` : ''}<span class="odds-n">${od(o.odds)}</span>`;
-      return l.status === 'open' && !paused ? `<button type="button" class="odds ${on ? 'on' : ''}" data-add="${o.id}" aria-pressed="${on}" aria-label="${esc(o.label)} ${od(o.odds)}">${content}</button>` : `<div class="odds off" aria-label="${started ? 'Partido empezado' : paused ? 'Pausada' : 'Cerrada'}">${content}</div>`;
+      return l.status === 'open' && !paused ? `<button type="button" class="odds ${on ? 'on' : ''}"${oddsSign(o.odds)} data-add="${o.id}" aria-pressed="${on}" aria-label="${esc(o.label)} ${od(o.odds)}">${content}</button>` : `<div class="odds off"${oddsSign(o.odds)} aria-label="${started ? 'Partido empezado' : paused ? 'Pausada' : 'Cerrada'}">${content}</div>`;
     };
+    // Local: solo si la línea tiene `home` guardado; el nombre va dentro del recuadro y la insignia debajo, sin taparlo.
+    const teamCell = name => base.home && name === base.home
+      ? `<div class="event-team home-team"><span class="tn">${esc(name)}</span><span class="loc-badge">🏠 LOCAL</span></div>`
+      : `<div class="event-team"><span class="tn">${esc(name)}</span></div>`;
     const row = (name, i) => // totals stay Over top / Under bottom, independent of team rows
-       `<div class="event-team">${esc(name)}</div>${cell(by.spreads, by.spreads?.options.find(o => o.outcome === name))}${cell(by.totals, by.totals?.options.find(o => o.outcome === (i === 0 ? 'Over' : 'Under')))}${cell(winner, winner?.options.find(o => (o.outcome || o.label) === name))}`;
+       `${teamCell(name)}${cell(by.spreads, by.spreads?.options.find(o => o.outcome === name))}${cell(by.totals, by.totals?.options.find(o => o.outcome === (i === 0 ? 'Over' : 'Under')))}${cell(winner, winner?.options.find(o => (o.outcome || o.label) === name))}`;
     const draw = winner?.options.find(o => ['Draw','Empate'].includes(o.outcome || o.label));
     const hiddenWarn = me?.is_admin ? ['spreads', 'totals'].filter(k => by[k] && !(k === 'totals' ? ['Over', 'Under'].every(n => by[k].options.some(o => o.outcome === n)) : teams.every(n => by[k].options.some(o => o.outcome === n)))).map(k => Markets.NAMES[k]) : [];
-    return `<div class="card line" data-card="${group.map(l => l.id).join(',')}"><div class="line-hd"><h2>${esc(vsTitle(base.title, base.home, base.away))}</h2>${base.kind === 'real' ? '<div class="small">Real</div>' : ''}${me?.is_admin ? `<button type="button" class="alt edit-open" data-edit-open="${(winner || base).id}">✏️ Editar mercados</button>` : ''}${started ? '<div class="small started-lock" style="color:#dc2626;font-weight:600">🔒 Partido empezado · apuestas cerradas</div>' : paused ? '<div class="small" style="color:#b06d00;font-weight:600">⏸ Apuestas pausadas</div>' : ''}</div>
+    const groupOpen = group.some(l => ['open', 'closed'].includes(l.status)) && !paused && group.some(l => l.status === 'open');
+    const pills = `<div class="pills">${sportPill(base)}<span class="pill pill-kind">${base.kind === 'real' ? '● Real' : 'Local'}</span>${groupOpen ? '<span class="pill pill-open">Abierto</span>' : `<span class="pill pill-closed">${started ? '🔒 ' : paused && !group.every(l => l.status !== 'open') ? '⏸ ' : ''}Cerrado</span>`}</div>`;
+    return `<div class="card line sp-${look}${groupOpen ? '' : ' is-closed'}" data-card="${group.map(l => l.id).join(',')}"><div class="line-hd"><h2>${esc(vsTitle(base.title, base.home, base.away))}</h2>${pills}${me?.is_admin ? `<button type="button" class="alt edit-open" data-edit-open="${(winner || base).id}">✏️ Editar mercados</button>` : ''}${started ? '<div class="lock-pill started-lock">🔒 Partido empezado · apuestas cerradas</div>' : paused ? '<div class="pause-pill">⏸ Apuestas pausadas</div>' : ''}</div>
       <div class="event-market-grid"><span class="market-head">Equipo</span>${stepHead(by.spreads, 'Hándicap', '', paused)}${stepHead(by.totals, 'Total', base.unit ? '<br>' + esc(base.unit) : '', paused)}<span class="market-head">Ganador</span>
       ${teams.map(row).join('')}${draw ? `<span class="event-team">Empate</span><span></span><span></span>${cell(winner, draw)}` : ''}</div>
       <div class="event-date small">${base.starts ? esc(new Date(base.starts).toLocaleString('es-US')) + ' (hora de tu dispositivo)' + (started ? '' : ' · se cierra al empezar') : 'Fecha no indicada · sin cierre automático'}</div>
@@ -467,8 +498,8 @@ function marketCards(ls) {
           const top = pointLab ? `<span class="market-point">${esc(pointLab)}</span>` : (isPropOu(pl.options) ? '' : `<span class="market-point">${esc(o.outcome || o.label)}</span>`);
           const content = `${top}<span class="odds-n">${od(o.odds)}</span>`;
           return popen
-            ? `<button type="button" class="odds ${on ? 'on' : ''}" data-add="${o.id}" aria-pressed="${on}" aria-label="${esc(o.label)} ${od(o.odds)}">${content}</button>`
-            : `<div class="odds off" aria-label="${started ? 'Partido empezado' : paused ? 'Pausada' : 'Cerrada'}">${content}</div>`;
+            ? `<button type="button" class="odds ${on ? 'on' : ''}"${oddsSign(o.odds)} data-add="${o.id}" aria-pressed="${on}" aria-label="${esc(o.label)} ${od(o.odds)}">${content}</button>`
+            : `<div class="odds off"${oddsSign(o.odds)} aria-label="${started ? 'Partido empezado' : paused ? 'Pausada' : 'Cerrada'}">${content}</div>`;
         };
         const rows = props.map(pl => {
           const parts = propTitleParts(pl.prop_title || 'Prop');
