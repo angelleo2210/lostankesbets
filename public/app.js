@@ -1,3 +1,36 @@
+
+// Podio: sube la placa del 1º si choca con las placas del 2º/3º (nombres largos o avatares bajos),
+// y agranda el espacio superior del marco si hace falta para que ninguna placa se salga.
+function fitPodiumLabels(root) {
+  const frame = root.querySelector('.tb-podium-bills'); if (!frame) return;
+  const run = () => {
+    const lbl = p => root.querySelector(`.tb-pod-${p} .tb-pod-lbl`);
+    const l1 = lbl(1); if (!l1) return;
+    l1.style.transform = ''; frame.style.paddingTop = '';
+    const sides = [lbl(2), lbl(3)].filter(Boolean);
+    let a = l1.getBoundingClientRect();
+    let lift = 0;
+    for (const s of sides) {
+      const b = s.getBoundingClientRect();
+      const hOver = a.left < b.right + 5 && b.left < a.right + 5;
+      if (hOver && a.bottom > b.top - 5) lift = Math.max(lift, a.bottom - (b.top - 5));
+    }
+    if (lift > 0) { l1.style.transform = `translateY(${-Math.ceil(lift)}px)`; }
+    const fr = frame.getBoundingClientRect();
+    const tops = [l1, ...sides].map(l => l.getBoundingClientRect().top);
+    const minTop = Math.min(...tops);
+    const need = fr.top + 8 - minTop;
+    if (need > 0) {
+      const cur = parseFloat(getComputedStyle(frame).paddingTop) || 0;
+      frame.style.paddingTop = `${Math.ceil(cur + need)}px`;
+    }
+  };
+  run();
+  requestAnimationFrame(run);
+  frame.querySelectorAll('img').forEach(im => { if (!im.complete) im.addEventListener('load', run, { once: true }); });
+  if (document.fonts?.ready) document.fonts.ready.then(run);
+  if (!fitPodiumLabels._rs) { fitPodiumLabels._rs = true; window.addEventListener('resize', () => { const f = document.querySelector('.tb-podium-bills'); if (f) fitPodiumLabels(document); }); }
+}
 const $ = s => document.querySelector(s); const A = $('#app');
 let token = localStorage.token, me = null, tab = 'lineas', adjOpenCounts = {}, boleto = [], boletoStake = '5000', oddsSearch = null, oddsPicked = [];
 let lineFilter = localStorage.ltbLineFilter || 'all';
@@ -177,18 +210,19 @@ async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInt
     const rows = d.rows || [];
     const meId = d.me;
     const top = Array.isArray(d.podium) ? d.podium : rows.slice(0, 3);
-    const feed = (d.activity || []).slice(0, 6).map(a => {
+    const feedRows = (d.activity || []).slice(0, 6).map(a => {
       const nm = a.display_name || a.username;
-      const verb = a.status === 'won' ? (a.kind === 'parlay' ? 'ganó un parlay' : 'ganó') : (a.kind === 'parlay' ? 'perdió un parlay' : 'perdió');
-      const tit = a.kind === 'parlay' ? '' : ` · ${esc(a.title || '')}`;
-      return `<div class="tb-feed-row"><b>${esc(nm)}</b> ${verb}${tit}</div>`;
+      const won = a.status === 'won';
+      const tit = a.kind === 'parlay' ? '' : (a.title || '');
+      return `<div class="tb-feed-row"><span class="tb-rtag ${won ? 'w' : 'l'}">${won ? 'GANÓ' : 'PERDIÓ'}</span><b>${esc(nm)}</b>${a.kind === 'parlay' ? ' <span class="tb-feed-v">un parlay</span>' : ''} ${tit ? `<span class="tb-sep">·</span> <span class="tb-feed-t">${esc(tit)}</span>` : ''}</div>`;
     }).join('') || '<div class="tb-feed-row small">Sin actividad reciente</div>';
+    const feed = `<div class="tb-feed-h"><span>⚡ Últimas jugadas</span><span class="tb-live"><i></i>En vivo</span></div>${feedRows}`;
     const podiumSlot = (u, place) => {
-      if (!u) return `<div class="tb-pod tb-pod-${place} empty"><div class="tb-pod-av"></div><div class="tb-pod-name">—</div></div>`;
+      if (!u) return `<div class="tb-pod tb-pod-${place} empty"><div class="tb-pod-lbl"><div class="tb-pod-name">—</div></div><div class="tb-pod-av"></div></div>`;
       const nm = (u.display_name || u.username || '').toUpperCase();
       const sz = place === 1 ? { w: 72, h: 96 } : { w: 58, h: 77 };
       return `<div class="tb-pod tb-pod-${place}${u.id === meId ? ' me' : ''}">
-        <div class="tb-pod-name">${esc(nm)}</div><div class="tb-pod-pts small">${u.points ?? 3 * u.wins} pts</div>
+        <div class="tb-pod-lbl"><div class="tb-pod-name">${esc(nm)}</div><div class="tb-pod-pts">${u.points ?? 3 * u.wins} pts</div></div>
         ${tablaAvatar(u, { w: sz.w, h: sz.h, boxCls: 'tb-pod-av', sm: false })}
       </div>`;
     };
@@ -196,36 +230,42 @@ async function render() { clearInterval(chatT); clearInterval(tcTimer); clearInt
       const mine = u.id === meId;
       const nm = (u.display_name || u.username || '').toUpperCase();
       const stk = streakEmoji(u.streak);
-      return `<div class="tb-row${mine ? ' me' : ''}">
-        <div class="tb-rank">${i + 1}</div>
+      const medal = ['🥇', '🥈', '🥉'][i] || '';
+      const pts = u.points ?? 3 * u.wins;
+      return `<div class="tb-row tb-r${Math.min(i + 1, 4)}${i >= 3 ? ' tb-rest' : ''}${mine ? ' me' : ''}">
+        <div class="tb-rank">${medal ? `<span class="tb-medal" aria-hidden="true">${medal}</span>` : ''}<span class="tb-rank-n">${i + 1}</span></div>
         ${tablaAvatar(u, { w: 44, h: 58, boxCls: 'tb-av', sm: true })}
         <div class="tb-info">
           <div class="tb-name">${esc(nm)}${mine ? ' <span class="tb-you">Tú</span>' : ''}</div>
           <div class="tb-user">@${esc(u.username)}</div>
+          <div class="tb-metrics">
+            <span title="Puntos (3 por victoria, −7 por préstamo, −20 con bancarrota activa)"><b>${pts} pts</b></span>
+            <span title="Ganadas">🏆 ${u.wins}</span>${u.bankPenalty ? `<span title="Penalización del banco">🏦 −${u.bankPenalty}</span>` : ''}
+            <span title="Perdidas">❌ ${u.losses}</span>
+            <span title="% acierto">${u.winPct}%</span>
+            <span title="Monedas">🪙 ${fmt(u.coins)}</span>
+            ${stk ? `<span class="tb-stk" title="Racha">${stk}</span>` : ''}
+          </div>
         </div>
-        <div class="tb-metrics">
-          <span title="Puntos (3 por victoria, −7 por préstamo, −20 con bancarrota activa)"><b>${u.points ?? 3 * u.wins} pts</b></span>
-          <span title="Ganadas">🏆 ${u.wins}</span>${u.bankPenalty ? `<span title="Penalización del banco">🏦 −${u.bankPenalty}</span>` : ''}
-          <span title="Perdidas">❌ ${u.losses}</span>
-          <span title="% acierto">${u.winPct}%</span>
-          <span title="Monedas">🪙 ${fmt(u.coins)}</span>
-          ${stk ? `<span class="tb-stk" title="Racha">${stk}</span>` : ''}
-        </div>
+        <div class="tb-pts-pill" title="Puntos">${pts}<small>pts</small></div>
       </div>`;
     }).join('');
     const periods = [['hoy', 'Hoy'], ['semana', 'Semana'], ['temporada', 'Temporada']];
     B.innerHTML = `<div class="tb">
       <div class="tb-feed">${feed}</div>
       <div class="tb-podium tb-podium-bills">
-        <img class="tb-podium-bg" src="/img/podium-bills.webp" alt="" decoding="async">
-        ${podiumSlot(top[1], 2)}
-        ${podiumSlot(top[0], 1)}
-        ${podiumSlot(top[2], 3)}
+        <div class="tb-podium-stage">
+          <img class="tb-podium-bg" src="/img/podium-bills.webp" alt="" decoding="async">
+          ${podiumSlot(top[1], 2)}
+          ${podiumSlot(top[0], 1)}
+          ${podiumSlot(top[2], 3)}
+        </div>
       </div>
-      <div class="chips depts tb-filters">${periods.map(([k, lab]) => `<button class="chip ${tablaPeriod === k ? 'on' : 'alt'}" data-tp="${k}">${lab}</button>`).join('')}</div>
+      <div class="chips depts tb-filters">${periods.map(([k, lab]) => `<button class="chip tb-pf ${tablaPeriod === k ? 'on' : 'alt'}" data-tp="${k}">${lab}</button>`).join('')}</div>
       <div class="tb-list card">${rowHtml || '<div class="small">Nadie en el ranking aún.</div>'}</div>
       <div class="small">Orden por puntos: +3 por victoria, 0 por derrota, −7 por préstamo, −20 con bancarrota activa (1 mes). Desde 21 puntos, una victoria solo suma +3 si la cuota (o la combinada del parlay) es -150 o mejor. Desde 81 puntos, solo suma +3 si la cuota (o la combinada del parlay) es positiva (+100 o más) y la apuesta es de 50,000 o más. Podio: los 3 con más puntos (empate: mejor % de victoria, luego más dinero). Stats liquidadas (parlay = 1). Racha: 🔥 3 · 🔥🔥 5+ · 🧊 2 · 🧊🧊 3+.</div>
     </div>`;
+    fitPodiumLabels(B);
     B.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => { tablaPeriod = b.dataset.tp; render(); });
   }
   const stP = tab === 'perfil' ? await api('/owned') : null;
